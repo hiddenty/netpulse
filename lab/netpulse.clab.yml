@@ -1,0 +1,103 @@
+# netpulse lab topology
+#
+# Three Nokia SR Linux routers in an eBGP triangle (AS 65001/65002/65003),
+# with a Linux traffic client behind srl1 and srl3.
+#
+# Deploy from the repo root with `make up` (no sudo: the user is in clab_admins).
+# Runtime files land in lab/clab-netpulse/: gitignored, holds TLS private keys.
+#
+# Addressing (full plan in docs/PROGRESS.md, Phase 1):
+#   mgmt       10.80.80.0/24      Docker bridge, out-of-band (SR Linux "mgmt" instance)
+#   loopbacks  10.0.0.{1,2,3}/32  system0
+#   links      10.1.XY.0/31       XY = the two routers joined; lower router takes .0
+#   clients    192.168.{1,3}.0/24 client LANs on srl1 / srl3
+
+name: netpulse
+
+mgmt:
+  network: netpulse-mgmt            # Docker network name. Telegraf/Prometheus join it later.
+  ipv4-subnet: 10.80.80.0/24        # RFC 1918. Clear of docker0 (172.17/16), WSL NAT
+                                    # (172.21.112/20) and every lab prefix above.
+  ipv6-subnet: fd00:10:80:80::/64   # ULA. Pinned so it cannot collide with clab's default network.
+  # Node mgmt-ipv6 addresses are pinned too (::11 mirrors .11; these are hex digits,
+  # chosen to be readable). Unpinned, IPv6 follows container creation order, while
+  # clab's TLS certs (which list the IPv6 address) persist across down/up.
+
+topology:
+  kinds:
+    nokia_srlinux:
+      image: ghcr.io/nokia/srlinux:26.7.2
+      type: ixr-d2l                 # explicit, so a clab upgrade can't change the hardware model
+    linux:
+      image: wbitt/network-multitool:3.24.4-extra   # "-extra" is the variant that ships iperf3
+
+  nodes:
+    # startup-config paths are relative to this file. Each .cli is a partial config
+    # in flat `set /` form, applied on top of the SR Linux factory config at boot.
+    #
+    # GOTCHA: clab applies a .cli config ONLY when the node has no saved config
+    # (lab/clab-netpulse/<node>/config/config.json). `make down && make up` keeps
+    # that file, so .cli edits are silently skipped. To apply edits:
+    #   make clean && make up
+    # enforce-startup-config does not help here: clab checks it only for JSON configs.
+    #
+    # SNMP: SR Linux factory config already runs SNMPv2c on the mgmt
+    # network-instance (access-group SNMPv2-RO-Community, community "public").
+    # The exec below replaces that community with SNMP_COMMUNITY from .env.
+    # - exec runs on EVERY deploy (unlike the .cli overlay), so rotating the
+    #   community is: edit .env, then `make down && make up`.
+    # - sr_cli -e = candidate mode, -c = commit at end. Running config only, not
+    #   saved; the next deploy applies it again.
+    # - containerlab expands env vars (dollar-sign syntax) across this WHOLE file,
+    #   comments included. The three exec lines below are the only dollar signs
+    #   allowed. Never paste encrypted values from `info` output (they start with
+    #   a dollar sign) into this file or into configs/*.cli.
+    srl1:
+      kind: nokia_srlinux
+      mgmt-ipv4: 10.80.80.11
+      mgmt-ipv6: fd00:10:80:80::11
+      startup-config: configs/srl1.cli
+      exec:
+        - sr_cli -ec "set / system snmp access-group SNMPv2-RO-Community community-entry RO-Community community ${SNMP_COMMUNITY}"
+    srl2:
+      kind: nokia_srlinux
+      mgmt-ipv4: 10.80.80.12
+      mgmt-ipv6: fd00:10:80:80::12
+      startup-config: configs/srl2.cli
+      exec:
+        - sr_cli -ec "set / system snmp access-group SNMPv2-RO-Community community-entry RO-Community community ${SNMP_COMMUNITY}"
+    srl3:
+      kind: nokia_srlinux
+      mgmt-ipv4: 10.80.80.13
+      mgmt-ipv6: fd00:10:80:80::13
+      startup-config: configs/srl3.cli
+      exec:
+        - sr_cli -ec "set / system snmp access-group SNMPv2-RO-Community community-entry RO-Community community ${SNMP_COMMUNITY}"
+
+    # Clients keep their default route on eth0 (mgmt). Only lab prefixes go via eth1.
+    client1:
+      kind: linux
+      mgmt-ipv4: 10.80.80.21
+      mgmt-ipv6: fd00:10:80:80::21
+      exec:
+        - ip addr add 192.168.1.10/24 dev eth1
+        - ip route add 10.0.0.0/24 via 192.168.1.1      # router loopbacks
+        - ip route add 10.1.0.0/16 via 192.168.1.1      # p2p links (traceroute hops)
+        - ip route add 192.168.0.0/22 via 192.168.1.1   # all client LANs
+    client2:
+      kind: linux
+      mgmt-ipv4: 10.80.80.22
+      mgmt-ipv6: fd00:10:80:80::22
+      exec:
+        - ip addr add 192.168.3.10/24 dev eth1
+        - ip route add 10.0.0.0/24 via 192.168.3.1
+        - ip route add 10.1.0.0/16 via 192.168.3.1
+        - ip route add 192.168.0.0/22 via 192.168.3.1
+        - iperf3 -s -D                                  # always-on iperf3 server for client1
+
+  links:
+    - endpoints: ["srl1:e1-1", "srl2:e1-1"]       # 10.1.12.0/31  srl1 .0  srl2 .1
+    - endpoints: ["srl2:e1-2", "srl3:e1-1"]       # 10.1.23.0/31  srl2 .0  srl3 .1
+    - endpoints: ["srl1:e1-2", "srl3:e1-2"]       # 10.1.13.0/31  srl1 .0  srl3 .1
+    - endpoints: ["srl1:e1-3", "client1:eth1"]    # 192.168.1.0/24
+    - endpoints: ["srl3:e1-3", "client2:eth1"]    # 192.168.3.0/24

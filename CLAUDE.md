@@ -82,5 +82,5 @@ Grafana provisioning. The goal is real expertise, not only a working repo.
 
 \## Current phase
 
-Phase 0: scaffolding. (Update this line at the end of every phase.)
+Phase 1 done: SR Linux eBGP lab (lab/). Next: Phase 2, Telegraf. (Update this line at the end of every phase.)
 
