@@ -74,6 +74,10 @@ Grafana provisioning. The goal is real expertise, not only a working repo.
 
 \- Conventional commits: feat:, fix:, docs:, test:, chore:.
 
+\- Append an entry to docs/PROGRESS.md at the end of every step (timestamp
+
+&#x20; with timezone, what, why, files changed, verified yes/no). Newest first.
+
 
 
 \## Current phase

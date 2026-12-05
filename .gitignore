@@ -1,0 +1,33 @@
+# --- Secrets ---------------------------------------------------------------
+# Real credentials live in .env. Only .env.example (placeholders) is committed.
+.env
+.env.*
+!.env.example
+
+# --- Containerlab runtime --------------------------------------------------
+# Created on every `containerlab deploy` next to the topology file.
+# Contains per-node TLS certs and PRIVATE KEYS, generated configs,
+# ansible-inventory.yml and topology-data.json. Never commit.
+clab-*/
+*.clab.yml.bak
+
+# --- Python ----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# --- Jupyter ---------------------------------------------------------------
+.ipynb_checkpoints/
+
+# --- OS / editor -----------------------------------------------------------
+.DS_Store
+Thumbs.db
+# Alternate-data-stream junk Windows leaves when files are copied into WSL
+*:Zone.Identifier
+.vscode/
+.idea/
