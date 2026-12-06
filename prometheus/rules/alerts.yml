@@ -1,0 +1,148 @@
+# netpulse alert rules. Tests: prometheus/tests/alerts_test.yml (make check).
+# Routing: alertmanager/alertmanager.yml (group by device; TelemetryMissing
+# for a device inhibits that device's other alerts).
+#
+# Conventions
+# - Every alert carries `device` (router short name, labhost, or the scrape job
+#   for a dead target), so Alertmanager can group and inhibit per device.
+# - severity: critical = something is broken now; warning = degrading or about
+#   to break.
+# - runbook_url is repo-relative (docs/runbooks/<alertname>.md): a bot with the
+#   repo checked out can open it. Make it absolute once the GitHub remote exists.
+# - Only source="gnmi" for router state and counters (docs/telemetry-map.md:
+#   gNMI is the primary source; SNMP counters lag up to ~20 s).
+
+groups:
+  - name: netpulse_alerts
+    rules:
+      # Two ways telemetry goes missing:
+      # 1. Prometheus cannot scrape a target (up == 0). label_replace copies the
+      #    job name into `device` (e.g. device="telegraf").
+      # 2. One router's gNMI stream stopped while Telegraf is fine: the device
+      #    reported interface counters in the last hour but has none now.
+      #    Telegraf drops a series 60 s after its last update
+      #    (expiration_interval) and Prometheus then marks it stale, so the
+      #    "now" side empties quickly.
+      - alert: TelemetryMissing
+        expr: |
+          label_replace(label_replace(up == 0, "device", "$1", "job", "(.*)"), "telemetry", "scrape", "", "")
+          or
+          label_replace(
+            group by (device) (max_over_time(interface_in_octets{source="gnmi"}[1h]))
+            unless
+            group by (device) (interface_in_octets{source="gnmi"}),
+            "telemetry", "gnmi", "", "")
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Telemetry missing from {{ $labels.device }} ({{ $labels.telemetry }})"
+          description: "No {{ $labels.telemetry }} telemetry from device {{ $labels.device }} for 2 minutes. Every other alert for this device is inhibited until it returns, because its data cannot be trusted."
+          runbook_url: docs/runbooks/TelemetryMissing.md
+
+      # session_state values: processors.enum in telegraf.conf (6 = established,
+      # 1 idle ... 5 openconfirm, -1 unknown).
+      - alert: BGPSessionDown
+        expr: bgp_neighbor_session_state{source="gnmi"} != 6
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "BGP session {{ $labels.device }} -> {{ $labels.peer }} not established"
+          description: "BGP neighbour {{ $labels.peer }} on device {{ $labels.device }} has not been established for 1 minute (session_state {{ $value }}; 6 = established, 1 = idle, 3 = active)."
+          runbook_url: docs/runbooks/BGPSessionDown.md
+
+      # admin up (1) + oper down (0). Admin-disabled ports are intentional and
+      # excluded (e.g. srl2 ethernet-1/3).
+      - alert: InterfaceDown
+        expr: |
+          (interface_oper_state{source="gnmi"} == 0)
+          and on (device, interface)
+          (interface_admin_state{source="gnmi"} == 1)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Interface {{ $labels.device }} {{ $labels.interface }} down"
+          description: "Interface {{ $labels.interface }} on device {{ $labels.device }} is operationally down while admin-enabled, for 1 minute."
+          runbook_url: docs/runbooks/InterfaceDown.md
+
+      # "3+ state changes in 15 m", counting only changes INTO or OUT OF
+      # established, two ways:
+      # - `== bool 6` turns the state into up (1) / down (0); the subquery
+      #   [15m:15s] re-samples that every 15 s and changes() counts the flips.
+      #   Plain changes(session_state) would also count the intermediate states
+      #   gNMI on_change reports (idle -> connect -> opensent -> openconfirm ->
+      #   established), so ONE outage-and-recovery would look like a flap.
+      # - established_transitions also catches flaps faster than a scrape:
+      #   2 re-establishments need at least 3 up/down changes (est -> down -> est
+      #   -> down -> est, or down -> est -> down -> est).
+      # increase() treats a counter drop (router restart) as a reset, not as
+      # a negative increase. No `for`: the 15 m window already smooths it.
+      - alert: BGPSessionFlapping
+        expr: |
+          changes((bgp_neighbor_session_state{source="gnmi"} == bool 6)[15m:15s]) >= 3
+          or
+          increase(bgp_neighbor_established_transitions{source="gnmi"}[15m]) >= 2
+        labels:
+          severity: warning
+        annotations:
+          summary: "BGP session {{ $labels.device }} -> {{ $labels.peer }} flapping"
+          description: "BGP neighbour {{ $labels.peer }} on device {{ $labels.device }} changed state 3 or more times in the last 15 minutes (measure: {{ $value | printf \"%.0f\" }})."
+          runbook_url: docs/runbooks/BGPSessionFlapping.md
+
+      # Threshold 1 error packet/s sustained 5 m. The lab baseline is 0 (the
+      # sporadic counter is in-discarded-packets, not errors); the MTU black
+      # hole of 2026-12-05 produced errors at the client's packet rate.
+      # `direction` label: in and out fire as separate alerts.
+      - alert: InterfaceErrorsRising
+        expr: |
+          label_replace(sum by (device, interface) (rate(interface_in_error_packets{source="gnmi"}[5m])) > 1, "direction", "in", "", "")
+          or
+          label_replace(sum by (device, interface) (rate(interface_out_error_packets{source="gnmi"}[5m])) > 1, "direction", "out", "", "")
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Errors rising on {{ $labels.device }} {{ $labels.interface }} ({{ $labels.direction }})"
+          description: "Interface {{ $labels.interface }} on device {{ $labels.device }} has {{ $labels.direction }} errors at {{ $value | printf \"%.2f\" }} packets/s (threshold 1/s) for 5 minutes."
+          runbook_url: docs/runbooks/InterfaceErrorsRising.md
+
+      # LAB LIMITATION: in containerlab SR Linux reports the shared WSL host CPU,
+      # so all routers fire together. On hardware this is per-router.
+      - alert: RouterCPUHigh
+        expr: avg_over_time(platform_cpu_instant{source="gnmi"}[5m]) > 80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU high on {{ $labels.device }}"
+          description: "Device {{ $labels.device }} 5-minute average CPU is {{ $value | printf \"%.0f\" }}% (threshold 80%) for 10 minutes."
+          runbook_url: docs/runbooks/RouterCPUHigh.md
+
+      # Linear fit over the last 6 h, projected 24 h ahead. 6 h smooths short
+      # bursts (image pulls); `for: 30m` needs the trend to persist.
+      - alert: HostDiskFillingSoon
+        expr: |
+          predict_linear(sysmon_disk_root_used_bytes{source="sysmon"}[6h], 24 * 3600)
+          > sysmon_disk_root_total_bytes{source="sysmon"}
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Root disk on {{ $labels.device }} full within 24h"
+          description: "At the growth rate of the last 6 hours, the root filesystem of device {{ $labels.device }} fills within 24 hours (projected use {{ $value | humanize1024 }}B)."
+          runbook_url: docs/runbooks/HostDiskFillingSoon.md
+
+      # MemAvailable, not MemFree: page cache is reclaimable.
+      - alert: HostMemoryLow
+        expr: |
+          sysmon_mem_available_bytes{source="sysmon"}
+          / sysmon_mem_total_bytes{source="sysmon"} < 0.10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Memory low on {{ $labels.device }}"
+          description: "Device {{ $labels.device }} has {{ $value | humanizePercentage }} of memory available (threshold 10%) for 5 minutes."
+          runbook_url: docs/runbooks/HostMemoryLow.md

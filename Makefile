@@ -16,9 +16,18 @@ PROMTOOL   := docker run --rm --entrypoint promtool -v $(CURDIR)/prometheus:/etc
 PROM_RULES := $(patsubst prometheus/%,/etc/prometheus/%,$(wildcard prometheus/rules/*.yml))
 PROM_TESTS := $(patsubst prometheus/%,/etc/prometheus/%,$(wildcard prometheus/tests/*.yml))
 
+# Same tag as the alertmanager node in $(TOPO): change both together.
+AM_IMAGE   := prom/alertmanager:v0.33.0
+AMTOOL     := docker run --rm --entrypoint amtool -v $(CURDIR)/alertmanager:/etc/alertmanager:ro $(AM_IMAGE)
+# Built locally from alertmanager/receiver/; same tag as the alert-receiver node.
+# Bump the version when receiver.py changes: containerlab recreates a node
+# when its image name changes, not when a tag is rebuilt.
+RECEIVER_IMAGE := netpulse/alert-receiver:1.0.1
+
 # These targets are actions, not files. .PHONY stops Make from skipping them
 # if a file with the same name ever appears in the repo.
-.PHONY: up down clean status check check-grafana install-sysmon
+.PHONY: up down clean status check check-prometheus check-alertmanager check-dashboards \
+        check-receiver check-grafana install-sysmon build-receiver
 
 # Load .env into the environment, check it, then deploy.
 # `set -a` marks every variable the sourced file defines for export, so
@@ -35,7 +44,7 @@ PROM_TESTS := $(patsubst prometheus/%,/etc/prometheus/%,$(wildcard prometheus/te
 # data/prometheus/ (Prometheus TSDB) must exist before deploy: containerlab
 # refuses missing bind paths. The prometheus node runs as NETPULSE_UID:GID
 # (the host user) so it can write there.
-up: install-sysmon
+up: install-sysmon build-receiver
 	@test -f .env || { echo "ERROR: .env missing. Run: cp .env.example .env  (then set SNMP_COMMUNITY)"; exit 1; }
 	@set -a; . ./.env; set +a; \
 	printf '%s' "$$SNMP_COMMUNITY" | grep -Eqx '[A-Za-z0-9_-]{8,32}' || \
@@ -54,7 +63,11 @@ up: install-sysmon
 	  { echo "ERROR: GRAFANA_ADMIN_PASSWORD is still the .env.example placeholder"; exit 1; }; \
 	if printf '%s%s' "$$GRAFANA_ADMIN_USER" "$$GRAFANA_ADMIN_PASSWORD" | grep -q '["$$\\]'; then \
 	  echo "ERROR: GRAFANA_ADMIN_USER/GRAFANA_ADMIN_PASSWORD must not contain double quotes, dollar signs or backslashes"; exit 1; fi; \
-	mkdir -p data/prometheus; \
+	case "$${TELEGRAM_BOT_TOKEN:+t}$${TELEGRAM_CHAT_ID:+c}" in t|c) \
+	  echo "ERROR: set both TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env, or neither"; exit 1;; esac; \
+	if printf '%s%s' "$${TELEGRAM_BOT_TOKEN:-}" "$${TELEGRAM_CHAT_ID:-}" | grep -q '["$$\\]'; then \
+	  echo "ERROR: TELEGRAM_* must not contain double quotes, dollar signs or backslashes"; exit 1; fi; \
+	mkdir -p data/prometheus data/alerts; \
 	export NETPULSE_UID=$$(id -u) NETPULSE_GID=$$(id -g); \
 	containerlab deploy -t $(TOPO)
 
@@ -62,8 +75,21 @@ up: install-sysmon
 # reports only "ok"). Needs root, so sudo may ask for your password. `make up`
 # runs it first because the telegraf node bind-mounts /var/log/sysmon, which
 # containerlab requires to exist.
+# Fast path without sudo: if the installed files are identical to the repo's
+# and the service is enabled and running, there is nothing to do. Force a
+# full run (also fixes owners/modes): sudo sysmon/install.sh
 install-sysmon:
-	sudo sysmon/install.sh
+	@if cmp -s sysmon/sysmon.sh /usr/local/bin/sysmon \
+	   && cmp -s sysmon/sysmon.service /etc/systemd/system/sysmon.service \
+	   && cmp -s sysmon/logrotate.conf /etc/logrotate.d/sysmon \
+	   && systemctl is-enabled -q sysmon && systemctl is-active -q sysmon; then \
+	  echo "sysmon: installed, unchanged and running (no sudo needed)"; \
+	else sudo sysmon/install.sh; fi
+
+# The alert-receiver image (Dockerfile pins the Python base image). Docker's
+# layer cache makes this a no-op when nothing changed.
+build-receiver:
+	docker build -q -t $(RECEIVER_IMAGE) alertmanager/receiver
 
 # Remove the lab's containers and links. Keeps lab/clab-netpulse/ (lab CA,
 # node TLS certs, generated inventory) so the next `make up` reuses them.
@@ -84,11 +110,26 @@ status:
 # Validate Prometheus config, rules and rule unit tests with promtool from the
 # pinned image: no local install, and CI (.github/workflows/ci.yml) runs this
 # same target, so local and CI checks cannot drift apart.
-check:
+# Each part is its own target so CI shows them as separate steps.
+check: check-prometheus check-alertmanager check-dashboards check-receiver
+
+# promtool: config (also loads the rule files), rules, and rule unit tests
+# (prometheus/tests/*.yml: recording rules and alerts).
+check-prometheus:
 	$(PROMTOOL) check config /etc/prometheus/prometheus.yml
 	$(PROMTOOL) check rules $(PROM_RULES)
 	$(PROMTOOL) test rules $(PROM_TESTS)
+
+# amtool from the pinned Alertmanager image: routes, receivers, inhibit rules.
+check-alertmanager:
+	$(AMTOOL) check-config /etc/alertmanager/alertmanager.yml
+
+check-dashboards:
 	python3 scripts/lint_dashboards.py grafana/dashboards
+
+# Syntax check without writing __pycache__ into the repo.
+check-receiver:
+	python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' alertmanager/receiver/receiver.py
 
 # Live check against the running lab: Grafana lists every dashboard and every
 # panel query returns data through the provisioned datasource.

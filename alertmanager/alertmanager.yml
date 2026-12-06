@@ -1,0 +1,42 @@
+# Alertmanager: groups, deduplicates, inhibits and delivers alerts from
+# Prometheus (prometheus/rules/alerts.yml). Checked by `make check` (amtool).
+# UI/API: http://10.80.80.61:9093
+#
+# Delivery: the alert-receiver node (alertmanager/receiver/) appends every
+# notification's alerts to data/alerts/alerts.jsonl and prints them; it also
+# forwards to Telegram when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set in
+# .env (off by default). Telegram is done there, not with Alertmanager's
+# telegram_configs, because this file cannot read environment variables: the
+# chat id and token would have to be committed or templated.
+
+route:
+  receiver: alert-receiver
+  # One notification per device: a router failing several ways at once arrives
+  # as one message listing all its alerts, not as N messages.
+  group_by: [device]
+  # Wait after the first alert of a new group, to batch alerts that start
+  # together (e.g. BGPSessionDown on both ends of a link).
+  group_wait: 30s
+  # Wait before notifying about changes (new alerts, resolutions) in a group
+  # already notified. 5m is the usual production value; 2m keeps the lab's
+  # resolve notifications quick.
+  group_interval: 2m
+  # Re-send a still-firing group, so a forgotten alert keeps reminding.
+  repeat_interval: 4h
+
+receivers:
+  - name: alert-receiver
+    webhook_configs:
+      - url: http://alert-receiver:8080/alerts
+        send_resolved: true
+        # Cap the alerts per message (0 = all): a full outage stays one request.
+        max_alerts: 0
+
+inhibit_rules:
+  # When a device's telemetry is missing, its other alerts are based on
+  # stale or absent data: show only the root cause.
+  - source_matchers:
+      - alertname = "TelemetryMissing"
+    target_matchers:
+      - alertname != "TelemetryMissing"
+    equal: [device]

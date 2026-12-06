@@ -11,6 +11,13 @@ global:
 rule_files:
   - /etc/prometheus/rules/*.yml
 
+# Firing alerts (rules/alerts.yml) are sent to Alertmanager, which groups,
+# inhibits and delivers them (alertmanager/alertmanager.yml).
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
 scrape_configs:
   # Telegraf's prometheus_client output: every router metric (gNMI + SNMP).
   # Routers are identified by the `device` label, NOT by `instance`, which is
@@ -24,3 +31,9 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]
+
+  # Alertmanager's own health (notifications sent/failed, active alerts).
+  # Also makes a dead Alertmanager visible: up == 0 -> TelemetryMissing.
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]

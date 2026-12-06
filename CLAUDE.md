@@ -82,5 +82,5 @@ Grafana provisioning. The goal is real expertise, not only a working repo.
 
 \## Current phase
 
-Phases 1-6 done: SR Linux eBGP lab (lab/); gNMI/SNMP exploration and telemetry map (docs/telemetry-map.md); Telegraf collection with Prometheus exposition (telegraf/, docs/labels.md); Prometheus with recording rules, `make check` and CI (prometheus/, .github/); sysmon JSONL via systemd + Telegraf tail (sysmon/, docs/sysmon-schema.md); Grafana with a provisioned datasource and four dashboards as code (grafana/, `make check-grafana`). Next: Phase 7. (Update this line at the end of every phase.)
+Phases 1-7 done: SR Linux eBGP lab (lab/); gNMI/SNMP exploration and telemetry map (docs/telemetry-map.md); Telegraf collection with Prometheus exposition (telegraf/, docs/labels.md); Prometheus with recording rules, `make check` and CI (prometheus/, .github/); sysmon JSONL via systemd + Telegraf tail (sysmon/, docs/sysmon-schema.md); Grafana with a provisioned datasource and four dashboards as code (grafana/, `make check-grafana`); alerting with 8 unit-tested rules, runbooks and Alertmanager -> webhook receiver (prometheus/rules/alerts.yml, docs/runbooks/, alertmanager/). Next: Phase 8. (Update this line at the end of every phase.)
 

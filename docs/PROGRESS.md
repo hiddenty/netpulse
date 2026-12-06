@@ -22,9 +22,10 @@ Timestamps are local time with UTC offset (WAT = UTC+01:00).
 | 4 | Prometheus: scrape, recording rules, `make check`, CI | ✅ Done (see 13:30 entry) |
 | 5 | sysmon: systemd service → JSONL → Telegraf tail | ✅ Done (see 14:05 entry) |
 | 6 | Grafana: provisioned datasource + four dashboards | ✅ Done (see 15:05 entry) |
-| 7+ | Alertmanager, chaos, analysis | ⬜ Next |
+| 7 | Alerting: 8 tested rules, runbooks, Alertmanager + webhook receiver | ✅ Done (see 15:40 entry) |
+| 8+ | Chaos, analysis | ⬜ Next |
 
-**Next step:** Phase 7. `make up` now runs `sudo sysmon/install.sh` first
+**Next step:** Phase 8. `make up` runs `sysmon/install.sh` with sudo only when sysmon changed
 (may ask for a password). Before pushing: point `origin` at the GitHub repo,
 replace OWNER/REPO in the README badge, install and log in to `gh`, then push
 and watch the first CI run. After any PC/WSL restart, run
@@ -70,6 +71,64 @@ and watch the first CI run. After any PC/WSL restart, run
 ---
 
 ## Log
+
+### 2026-12-06 15:40 +01:00: Phase 7: tested alert rules and Alertmanager routing
+
+**What**
+Delivery mode (Femi's Phase 7 spec). `prometheus/rules/alerts.yml`: exactly the
+8 specified rules (TelemetryMissing, BGPSessionDown, InterfaceDown,
+BGPSessionFlapping, InterfaceErrorsRising, RouterCPUHigh, HostDiskFillingSoon,
+HostMemoryLow), each with summary/description (device, plus interface or peer
+where the alert has one) and a repo-relative runbook_url.
+`docs/runbooks/` (README + 8 runbooks; every diagnostic command run on the lab).
+`prometheus/tests/alerts_test.yml`: firing + non-firing case per rule,
+including a missing target (up = 0, and a gNMI stream ending in a staleness
+marker), flaps, and counter resets. `alertmanager/alertmanager.yml` (group_by
+device, 30s / 2m / 4h, inhibit: TelemetryMissing suppresses the same device's
+other alerts, webhook to alert-receiver). `alertmanager/receiver/` (stdlib
+Python on python:3.14.2-slim-trixie: one JSON line per alert to
+data/alerts/alerts.jsonl and stdout; optional Telegram from .env, off by
+default). Nodes alertmanager (prom/alertmanager:v0.33.0, 10.80.80.61) and
+alert-receiver (netpulse/alert-receiver:1.0.1, 10.80.80.62). Prometheus sends
+to and scrapes Alertmanager. Makefile: check = check-prometheus,
+check-alertmanager (amtool), check-dashboards, check-receiver; CI runs each
+as a step; `build-receiver`; `install-sysmon` skips sudo when nothing changed.
+
+**Findings**
+- Plain changes(session_state) counts the intermediate states gNMI on_change
+  reports, so one outage looked like a flap: live, srl2 went 6 -> 1 -> 3 -> 6 =
+  3 changes. The rule counts only up/down flips:
+  changes((state == bool 6)[15m:15s]) (live: 2, no alert). Test added.
+- Mutation check (12 deliberately broken rules) found 3 weak tests at first
+  (delta instead of increase, deriv instead of rate, max instead of avg);
+  the tests were strengthened until all 12 mutants fail.
+- rate() across a counter reset reads 1.89/s for a true 2/s: the increments
+  between the last sample and the restart are lost (expected; test documents it).
+- containerlab 0.83 passes an unset OR empty variable through as literal text
+  ("$TELEGRAM_BOT_TOKEN") and has no ${VAR:=default}: the receiver saw a
+  "token" and switched Telegram on. receiver.py now accepts only a real-looking
+  token and numeric chat id.
+- runbook_url is repo-relative until the GitHub remote exists.
+
+**Files changed**
+`prometheus/rules/alerts.yml`, `prometheus/tests/alerts_test.yml`,
+`docs/runbooks/*.md` (9), `alertmanager/alertmanager.yml`,
+`alertmanager/receiver/{Dockerfile,receiver.py}` (all new),
+`prometheus/prometheus.yml`, `lab/netpulse.clab.yml`, `Makefile`,
+`.github/workflows/ci.yml`, `.env.example`, `CLAUDE.md`, `docs/PROGRESS.md`
+
+**Verified?** Yes. `make check` (promtool config/rules/tests incl. 8 alert rules,
+amtool check-config, dashboard lint, receiver syntax). Mutation check 12/12.
+Receiver in isolation: valid payload -> line in file + stdout, bad payload 400,
+Telegram failure logged without the token, health check healthy.
+`make up` (no sudo prompt) added alertmanager + alert-receiver; Prometheus
+reloaded: 8 alert rules ok, alertmanager target up. Live: `sr_cli` disable
+srl2 neighbor 10.1.12.0 at 15:30:51 -> pending 15:31:14 (srl2 idle, srl1
+active) -> firing 15:32:16 -> both in receiver log 15:32:42 (group_wait 30s);
+re-enable 15:33:02 -> established 15:33:37 -> resolved notification 15:34:42
+(group_interval 2m). Inhibit: synthetic TelemetryMissing srl3 suppressed
+BGPSessionDown srl3, not srl1. `make check-grafana`: 0 failures. Committed;
+push fails (no upstream / GitHub remote), so no CI run to watch (gh not installed).
 
 ### 2026-12-06 15:05 +01:00: Phase 6: Grafana, provisioned datasource and four dashboards
 

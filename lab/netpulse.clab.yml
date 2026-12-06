@@ -55,8 +55,9 @@ topology:
     #   gitignored lab/clab-netpulse/ folder.
     # - containerlab expands env vars (dollar-sign syntax) across this WHOLE file,
     #   comments included. The three SNMP exec lines below, the three telegraf
-    #   env lines, the prometheus user line and the two grafana admin env lines are
-    #   the only dollar signs allowed. Never paste encrypted values
+    #   env lines, the prometheus user line, the two grafana admin env lines
+    #   and the alert-receiver user and TELEGRAM_* env lines are the only
+    #   dollar signs allowed. Never paste encrypted values
     #   from `info` output (they start with a dollar sign) into this file or into
     #   configs/*.cli.
     srl1:
@@ -190,6 +191,49 @@ topology:
         GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
         GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
         GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/network-overview.json
+
+    # Alertmanager: receives alerts from Prometheus, groups by device, inhibits
+    # a device's alerts while its telemetry is missing, sends to alert-receiver.
+    # UI/API: http://10.80.80.61:9093. Image tag must match AM_IMAGE in the
+    # Makefile (amtool in `make check`).
+    # - No data volume: silences and notification state live in the container
+    #   and are lost on recreate. Lab choice; production: a persistent
+    #   --storage.path and 2+ replicas clustered (--cluster.peer).
+    # - LAB SHORTCUT: no TLS or auth on :9093. Production: web.config.file
+    #   (TLS + basic auth) or an authenticating proxy.
+    alertmanager:
+      kind: linux
+      image: prom/alertmanager:v0.33.0
+      mgmt-ipv4: 10.80.80.61
+      mgmt-ipv6: fd00:10:80:80::61
+      binds:
+        - ../alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      cmd: --config.file=/etc/alertmanager/alertmanager.yml --storage.path=/alertmanager
+
+    # alert-receiver: Alertmanager webhook -> data/alerts/alerts.jsonl (one
+    # JSON line per alert, also printed: docker logs clab-netpulse-alert-receiver).
+    # - Image built from alertmanager/receiver/ by `make up` (tag = RECEIVER_IMAGE
+    #   in the Makefile; change both together).
+    # - Runs as the host user, like prometheus, so data/alerts/ is writable and
+    #   the log is readable without sudo.
+    # - Telegram forwarding is on only when both TELEGRAM_* are set in .env.
+    #   containerlab 0.83 passes an unset OR EMPTY variable through as literal
+    #   text ("$TELEGRAM_BOT_TOKEN") and has no default syntax, so receiver.py
+    #   accepts only a real-looking token and numeric chat id; anything else = off.
+    #   LAB SHORTCUT: the token is visible in `docker inspect`. Production:
+    #   a secret store / Docker secret mounted as a file.
+    alert-receiver:
+      kind: linux
+      image: netpulse/alert-receiver:1.0.1
+      mgmt-ipv4: 10.80.80.62
+      mgmt-ipv6: fd00:10:80:80::62
+      user: "${NETPULSE_UID}:${NETPULSE_GID}"
+      binds:
+        - ../data/alerts:/data
+      env:
+        ALERT_LOG: /data/alerts.jsonl
+        TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN}"
+        TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID}"
 
   links:
     - endpoints: ["srl1:e1-1", "srl2:e1-1"]       # 10.1.12.0/31  srl1 .0  srl2 .1

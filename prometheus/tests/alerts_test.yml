@@ -1,0 +1,328 @@
+# Unit tests for rules/alerts.yml. Run: make check (promtool test rules).
+#
+# Every rule has a firing case and a non-firing case. Simulated failures:
+#   missing target  : up drops to 0 (scrape fails), and a gNMI stream that
+#                     ends with a staleness marker (`stale`) while others continue
+#   flap            : session_state 6 -> 1 -> 6 repeatedly, and a flap faster than
+#                     a scrape that only the established_transitions counter sees
+#   counter reset   : a counter drops to 0 (router restart); increase()/rate()
+#                     must treat it as a reset, not fire on it
+# Notation: 'a+bxN' = a, a+b, ... (N+1 samples); 'axN' = a repeated N+1 times.
+# promtool lists only FIRING alerts: a pending alert gives exp_alerts: [].
+# exp_annotations must match the rendered templates exactly.
+
+rule_files:
+  - ../rules/alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  # --- TelemetryMissing: scrape target down -------------------------------
+  - name: TelemetryMissing scrape target down
+    interval: 15s
+    input_series:
+      - series: 'up{job="telegraf", instance="telegraf:9273"}'
+        values: '1x3 0x20'            # fails from 1m
+      - series: 'up{job="prometheus", instance="localhost:9090"}'
+        values: '1x24'                # healthy: never fires
+    alert_rule_test:
+      - eval_time: 2m                 # down 1m: still pending
+        alertname: TelemetryMissing
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: TelemetryMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: telegraf
+              instance: "telegraf:9273"
+              device: telegraf
+              telemetry: scrape
+            exp_annotations:
+              summary: "Telemetry missing from telegraf (scrape)"
+              description: "No scrape telemetry from device telegraf for 2 minutes. Every other alert for this device is inhibited until it returns, because its data cannot be trusted."
+              runbook_url: docs/runbooks/TelemetryMissing.md
+
+  # --- TelemetryMissing: one router's gNMI stream stops ---------------------
+  - name: TelemetryMissing gNMI stream gone for one device
+    interval: 15s
+    input_series:
+      - series: 'interface_in_octets{source="gnmi", device="srl1", interface="ethernet-1/1"}'
+        values: '0+1000x40'           # keeps streaming
+      - series: 'interface_in_octets{source="gnmi", device="srl2", interface="ethernet-1/1"}'
+        values: '0+1000x8 stale'      # last sample 2m, then gone
+    alert_rule_test:
+      - eval_time: 3m                 # gone ~1m: pending
+        alertname: TelemetryMissing
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: TelemetryMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              device: srl2
+              telemetry: gnmi
+            exp_annotations:
+              summary: "Telemetry missing from srl2 (gnmi)"
+              description: "No gnmi telemetry from device srl2 for 2 minutes. Every other alert for this device is inhibited until it returns, because its data cannot be trusted."
+              runbook_url: docs/runbooks/TelemetryMissing.md
+
+  # --- BGPSessionDown -------------------------------------------------------
+  - name: BGPSessionDown
+    interval: 15s
+    input_series:
+      - series: 'bgp_neighbor_session_state{source="gnmi", device="srl2", peer="10.1.12.0"}'
+        values: '6x7 1x20'            # idle from 2m
+      - series: 'bgp_neighbor_session_state{source="gnmi", device="srl1", peer="10.1.12.1"}'
+        values: '6x27'                # always established
+      - series: 'bgp_neighbor_session_state{source="gnmi", device="srl3", peer="10.1.13.0"}'
+        values: '6x3 3x1 6x22'        # 30 s blip, shorter than for: 1m
+    alert_rule_test:
+      - eval_time: 2m30s
+        alertname: BGPSessionDown
+        exp_alerts: []
+      - eval_time: 3m30s
+        alertname: BGPSessionDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              source: gnmi
+              device: srl2
+              peer: 10.1.12.0
+            exp_annotations:
+              summary: "BGP session srl2 -> 10.1.12.0 not established"
+              description: "BGP neighbour 10.1.12.0 on device srl2 has not been established for 1 minute (session_state 1; 6 = established, 1 = idle, 3 = active)."
+              runbook_url: docs/runbooks/BGPSessionDown.md
+
+  # --- InterfaceDown --------------------------------------------------------
+  - name: InterfaceDown
+    interval: 15s
+    input_series:
+      - series: 'interface_oper_state{source="gnmi", device="srl1", interface="ethernet-1/1"}'
+        values: '1x4 0x20'            # down from 1m15s
+      - series: 'interface_admin_state{source="gnmi", device="srl1", interface="ethernet-1/1"}'
+        values: '1x24'                # enabled
+      - series: 'interface_oper_state{source="gnmi", device="srl2", interface="ethernet-1/3"}'
+        values: '0x24'                # down ...
+      - series: 'interface_admin_state{source="gnmi", device="srl2", interface="ethernet-1/3"}'
+        values: '0x24'                # ... because disabled on purpose: no alert
+    alert_rule_test:
+      - eval_time: 1m30s
+        alertname: InterfaceDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: InterfaceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              source: gnmi
+              device: srl1
+              interface: ethernet-1/1
+            exp_annotations:
+              summary: "Interface srl1 ethernet-1/1 down"
+              description: "Interface ethernet-1/1 on device srl1 is operationally down while admin-enabled, for 1 minute."
+              runbook_url: docs/runbooks/InterfaceDown.md
+
+  # --- BGPSessionFlapping: flap seen in session_state -----------------------
+  - name: BGPSessionFlapping visible flap
+    interval: 15s
+    input_series:
+      - series: 'bgp_neighbor_session_state{source="gnmi", device="srl1", peer="10.1.12.1"}'
+        values: '6x4 1 6x4 1 6x4 1 6x10'   # 3 bounces = 6 changes
+      - series: 'bgp_neighbor_session_state{source="gnmi", device="srl2", peer="10.1.23.1"}'
+        values: '6x4 1 6x30'               # 1 bounce = 2 changes: below 3
+      # srl3: ONE outage that recovers through every intermediate state
+      # (idle, connect, active, opensent, openconfirm, established): 6 raw state
+      # changes but only 2 up/down changes. Must not fire.
+      - series: 'bgp_neighbor_session_state{source="gnmi", device="srl3", peer="10.1.13.0"}'
+        values: '6x4 1 2 3 4 5 6x26'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: BGPSessionFlapping
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: BGPSessionFlapping
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: gnmi
+              device: srl1
+              peer: 10.1.12.1
+            exp_annotations:
+              summary: "BGP session srl1 -> 10.1.12.1 flapping"
+              description: "BGP neighbour 10.1.12.1 on device srl1 changed state 3 or more times in the last 15 minutes (measure: 6)."
+              runbook_url: docs/runbooks/BGPSessionFlapping.md
+
+  # --- BGPSessionFlapping: flap between scrapes, and a counter reset --------
+  - name: BGPSessionFlapping counter flap and counter reset
+    interval: 15s
+    input_series:
+      # srl3: two re-establishments, each faster than a scrape: state always 6.
+      - series: 'bgp_neighbor_session_state{source="gnmi", device="srl3", peer="10.1.23.0"}'
+        values: '6x40'
+      - series: 'bgp_neighbor_established_transitions{source="gnmi", device="srl3", peer="10.1.23.0"}'
+        values: '1x4 2x4 3x30'
+      # srl1: router restart: counter 5 -> 0, then 1 re-establishment. A naive
+      # delta would be -4; increase() counts it as a reset (+1): no alert.
+      - series: 'bgp_neighbor_session_state{source="gnmi", device="srl1", peer="10.1.13.1"}'
+        values: '6x40'
+      - series: 'bgp_neighbor_established_transitions{source="gnmi", device="srl1", peer="10.1.13.1"}'
+        values: '5x10 0x2 1x26'
+      # srl2: restart (5 -> 0), then re-establishments at 3m30s and 4m45s: a real
+      # flap. At 5m increase() = 2 and fires; delta() would say 2 - 5 = -3 and miss it.
+      - series: 'bgp_neighbor_session_state{source="gnmi", device="srl2", peer="10.1.12.0"}'
+        values: '6x40'
+      - series: 'bgp_neighbor_established_transitions{source="gnmi", device="srl2", peer="10.1.12.0"}'
+        values: '5x10 0x2 1x4 2x4 3x14'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BGPSessionFlapping
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: gnmi
+              device: srl2
+              peer: 10.1.12.0
+            exp_annotations:
+              summary: "BGP session srl2 -> 10.1.12.0 flapping"
+              description: "BGP neighbour 10.1.12.0 on device srl2 changed state 3 or more times in the last 15 minutes (measure: 2)."
+              runbook_url: docs/runbooks/BGPSessionFlapping.md
+          - exp_labels:
+              severity: warning
+              source: gnmi
+              device: srl3
+              peer: 10.1.23.0
+            exp_annotations:
+              summary: "BGP session srl3 -> 10.1.23.0 flapping"
+              description: "BGP neighbour 10.1.23.0 on device srl3 changed state 3 or more times in the last 15 minutes (measure: 2)."
+              runbook_url: docs/runbooks/BGPSessionFlapping.md
+
+  # --- InterfaceErrorsRising, with a counter reset --------------------------
+  - name: InterfaceErrorsRising
+    interval: 15s
+    input_series:
+      - series: 'interface_in_error_packets{source="gnmi", device="srl1", interface="ethernet-1/3"}'
+        values: '0+30x60'             # 2 errors/s for 15 m
+      - series: 'interface_out_error_packets{source="gnmi", device="srl1", interface="ethernet-1/3"}'
+        values: '0x60'
+      # srl2: also 2 errors/s, but the counter resets from ~1,000,000 to 0 at 6m
+      # (router restart), inside the 5 m window at 10m. rate() treats the drop as
+      # a reset and keeps reading ~2/s (1.89: the increments between the last
+      # sample and the restart are lost, as on a real router); deriv()/delta()
+      # would see a fall and drop the alert.
+      - series: 'interface_in_error_packets{source="gnmi", device="srl2", interface="ethernet-1/2"}'
+        values: '1000000+30x23 0+30x40'
+      - series: 'interface_out_error_packets{source="gnmi", device="srl2", interface="ethernet-1/2"}'
+        values: '0x63'
+      # srl3: 0.2 errors/s, below the threshold: no alert.
+      - series: 'interface_in_error_packets{source="gnmi", device="srl3", interface="ethernet-1/1"}'
+        values: '0+3x60'
+    alert_rule_test:
+      - eval_time: 4m                 # above threshold, for: 5m not yet met
+        alertname: InterfaceErrorsRising
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: InterfaceErrorsRising
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              device: srl1
+              interface: ethernet-1/3
+              direction: in
+            exp_annotations:
+              summary: "Errors rising on srl1 ethernet-1/3 (in)"
+              description: "Interface ethernet-1/3 on device srl1 has in errors at 2.00 packets/s (threshold 1/s) for 5 minutes."
+              runbook_url: docs/runbooks/InterfaceErrorsRising.md
+          - exp_labels:
+              severity: warning
+              device: srl2
+              interface: ethernet-1/2
+              direction: in
+            exp_annotations:
+              summary: "Errors rising on srl2 ethernet-1/2 (in)"
+              description: "Interface ethernet-1/2 on device srl2 has in errors at 1.89 packets/s (threshold 1/s) for 5 minutes."
+              runbook_url: docs/runbooks/InterfaceErrorsRising.md
+
+  # --- RouterCPUHigh --------------------------------------------------------
+  - name: RouterCPUHigh
+    interval: 15s
+    input_series:
+      - series: 'platform_cpu_instant{source="gnmi", device="srl1"}'
+        values: '90x60'               # 90 % for 15 m
+      - series: 'platform_cpu_instant{source="gnmi", device="srl2"}'
+        # 95 % from 2m to ~8m: the 5 m AVERAGE is above 80 % for only ~3 m (no
+        # alert); the 5 m MAX would be above 80 % for ~11 m and fire.
+        values: '20x8 95x24 20x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: RouterCPUHigh
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: RouterCPUHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: gnmi
+              device: srl1
+            exp_annotations:
+              summary: "CPU high on srl1"
+              description: "Device srl1 5-minute average CPU is 90% (threshold 80%) for 10 minutes."
+              runbook_url: docs/runbooks/RouterCPUHigh.md
+
+  # --- HostDiskFillingSoon (1-minute samples) -------------------------------
+  - name: HostDiskFillingSoon
+    interval: 1m
+    input_series:
+      # labhost: 50 GB used of 100 GB, +50 MB/min = 72 GB/day: full in < 24 h.
+      - series: 'sysmon_disk_root_used_bytes{source="sysmon", device="labhost"}'
+        values: '50000000000+50000000x120'
+      - series: 'sysmon_disk_root_total_bytes{source="sysmon", device="labhost"}'
+        values: '100000000000x120'
+      # flathost: same size, no growth.
+      - series: 'sysmon_disk_root_used_bytes{source="sysmon", device="flathost"}'
+        values: '50000000000x120'
+      - series: 'sysmon_disk_root_total_bytes{source="sysmon", device="flathost"}'
+        values: '100000000000x120'
+    alert_rule_test:
+      - eval_time: 20m                # trend seen, for: 30m not yet met
+        alertname: HostDiskFillingSoon
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: HostDiskFillingSoon
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: sysmon
+              device: labhost
+            exp_annotations:
+              summary: "Root disk on labhost full within 24h"
+              description: "At the growth rate of the last 6 hours, the root filesystem of device labhost fills within 24 hours (projected use 116.4GiB)."
+              runbook_url: docs/runbooks/HostDiskFillingSoon.md
+
+  # --- HostMemoryLow (1-minute samples) -------------------------------------
+  - name: HostMemoryLow
+    interval: 1m
+    input_series:
+      - series: 'sysmon_mem_available_bytes{source="sysmon", device="labhost"}'
+        values: '2000000000x4 500000000x20'   # 20 %, then 5 % from 5m
+      - series: 'sysmon_mem_total_bytes{source="sysmon", device="labhost"}'
+        values: '10000000000x24'
+      - series: 'sysmon_mem_available_bytes{source="sysmon", device="otherhost"}'
+        values: '1500000000x24'               # 15 %: fine
+      - series: 'sysmon_mem_total_bytes{source="sysmon", device="otherhost"}'
+        values: '10000000000x24'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: HostMemoryLow
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HostMemoryLow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: sysmon
+              device: labhost
+            exp_annotations:
+              summary: "Memory low on labhost"
+              description: "Device labhost has 5% of memory available (threshold 10%) for 5 minutes."
+              runbook_url: docs/runbooks/HostMemoryLow.md

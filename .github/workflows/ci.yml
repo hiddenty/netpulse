@@ -1,6 +1,6 @@
-# CI: validate Prometheus config, recording rules and rule unit tests on every
-# push. Runs `make check`, the same target used locally, so both use promtool
-# from the pinned image (PROM_IMAGE in the Makefile, prom/prometheus:v3.16.0).
+# CI: the same checks as `make check`, one step per part so a failure names
+# its component. Every tool comes from a pinned image (PROM_IMAGE, AM_IMAGE in
+# the Makefile) or the runner's python3, so local and CI checks cannot drift.
 name: ci
 
 on:
@@ -10,10 +10,16 @@ permissions:
   contents: read
 
 jobs:
-  promtool:
+  check:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: promtool check config, check rules, test rules
-        run: make check
+      - name: promtool check config, check rules, test rules (recording + alerts)
+        run: make check-prometheus
+      - name: amtool check-config
+        run: make check-alertmanager
+      - name: Grafana dashboard lint
+        run: make check-dashboards
+      - name: alert-receiver syntax
+        run: make check-receiver
