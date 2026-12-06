@@ -24,8 +24,8 @@ and rules, and only then drop the old one, noting it in docs/PROGRESS.md.
 
 | Label | Meaning | Example values | Set on | Where it comes from |
 |---|---|---|---|---|
-| `device` | The machine the value was measured on: a router's containerlab short name, or the lab host's hostname for sysmon | `srl1`, `srl2`, `srl3`, lab host name | Every metric | gNMI: the plugin's `source` tag (from the address `srl1:57400`). SNMP: `agent_host_tag` (from `udp://srl1:161`). Both renamed to `device` by `processors.rename`. sysmon: the JSON `host` key (json_v2 tag, renamed to `device`) |
-| `source` | Which collector delivered the value | `gnmi`, `snmp`, `sysmon` | Every metric | A temporary `collector` tag set per input, renamed to `source` by `processors.rename` |
+| `device` | The machine the value was measured on: a router's containerlab short name, `labhost` for the lab host (sysmon), or `telegraf` for the collector's own health (internal) | `srl1`, `srl2`, `srl3`, `labhost`, `telegraf` | Every metric | gNMI: the plugin's `source` tag (from the address `srl1:57400`). SNMP: `agent_host_tag` (from `udp://srl1:161`). Both renamed to `device` by `processors.rename`. sysmon: the JSON `host` key, fixed to `labhost` by `sysmon --host` in sysmon.service (json_v2 tag, renamed to `device`). internal: a static tag in telegraf.d/internal.conf |
+| `source` | Which collector delivered the value | `gnmi`, `snmp`, `sysmon`, `internal` | Every metric | A temporary `collector` tag set per input, renamed to `source` by `processors.rename` |
 | `interface` | The router's own interface name, exactly as SR Linux shows it | `ethernet-1/1`, `ethernet-1/2`, `ethernet-1/3` | `interface_*` | gNMI: key `/interface[name=...]`. SNMP: `ifName` (ifXTable column 1). The same string from both, never ifIndex |
 | `peer` | The BGP neighbour's address as configured on this router | `10.1.12.1`, `10.1.23.0` | `bgp_neighbor_*` | gNMI: key `.../bgp/neighbor[peer-address=...]` |
 
@@ -49,8 +49,8 @@ Additional labels, not part of the core four (same rule applies once added):
 
 | Label | Values today |
 |---|---|
-| `device` | 4 (3 routers + the lab host) |
-| `source` | 3 |
+| `device` | 5 (3 routers + the lab host + telegraf) |
+| `source` | 4 |
 | `interface` | 3 per device (ethernet-1/1-3; uncabled ports are dropped at the input) |
 | `peer` | 2 per device |
 | `process` | 6 per device (fixed list in `gnmi-process.conf`) |

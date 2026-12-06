@@ -1,0 +1,202 @@
+{
+  "uid": "netpulse-network-overview",
+  "title": "netpulse / Network overview",
+  "description": "Is the lab network healthy right now? BGP, interfaces, traffic, errors, CPU.",
+  "tags": ["netpulse"],
+  "editable": false,
+  "graphTooltip": 1,
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "timezone": "browser",
+  "links": [
+    { "type": "dashboards", "tags": ["netpulse"], "asDropdown": true, "title": "netpulse dashboards", "includeVars": false, "keepTime": true }
+  ],
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "BGP sessions established",
+      "description": "How many BGP sessions are up right now? (session_state 6 = established)",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "count(bgp_neighbor_session_state == 6) or vector(0)", "instant": true, "range": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": { "mode": "fixed", "fixedColor": "green" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "value", "justifyMode": "center", "orientation": "auto" }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "BGP sessions configured",
+      "description": "How many BGP sessions should be up? (every configured neighbor, any state)",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "count(bgp_neighbor_session_state) or vector(0)", "instant": true, "range": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": { "mode": "fixed", "fixedColor": "blue" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "blue", "value": null } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "value", "justifyMode": "center", "orientation": "auto" }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "BGP sessions NOT established",
+      "description": "Is any BGP session down? Configured minus established; anything above 0 needs attention.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "count(bgp_neighbor_session_state) - (count(bgp_neighbor_session_state == 6) or vector(0))", "instant": true, "range": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "background", "graphMode": "none", "textMode": "value", "justifyMode": "center", "orientation": "auto" }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Enabled interfaces down",
+      "description": "Is any interface down that should be up? (admin enabled but oper down, cabled ports only)",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "count((interface_oper_state{source=\"gnmi\"} == 0) and on (device, interface) (interface_admin_state{source=\"gnmi\"} == 1)) or vector(0)", "instant": true, "range": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "background", "graphMode": "none", "textMode": "value", "justifyMode": "center", "orientation": "auto" }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Router CPU (host-wide in containerlab)",
+      "description": "Is any router's CPU saturated? LAB LIMITATION: in containerlab SR Linux reports the shared WSL host CPU, so all three read alike; see the lab-host dashboard and per-process CPU for router-specific load.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 4, "w": 8, "x": 16, "y": 0 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "platform_cpu_instant{source=\"gnmi\"}", "legendFormat": "{{device}}", "instant": true, "range": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "decimals": 0,
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 70 }, { "color": "red", "value": 90 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "value_and_name", "justifyMode": "center", "orientation": "vertical" }
+    },
+    {
+      "id": 6,
+      "type": "state-timeline",
+      "title": "BGP session history",
+      "description": "When did each BGP session change state, and for how long? One row per router -> peer.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 4 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "bgp_neighbor_session_state", "legendFormat": "{{device}} -> {{peer}}", "range": true, "instant": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 6 } ] },
+          "mappings": [
+            { "type": "value", "options": {
+              "-1": { "text": "unknown", "color": "purple", "index": 0 },
+              "1": { "text": "idle", "color": "red", "index": 1 },
+              "2": { "text": "connect", "color": "orange", "index": 2 },
+              "3": { "text": "active", "color": "orange", "index": 3 },
+              "4": { "text": "opensent", "color": "yellow", "index": 4 },
+              "5": { "text": "openconfirm", "color": "yellow", "index": 5 },
+              "6": { "text": "established", "color": "green", "index": 6 }
+            } }
+          ],
+          "custom": { "fillOpacity": 80, "lineWidth": 0 }
+        },
+        "overrides": []
+      },
+      "options": { "showValue": "auto", "mergeValues": true, "rowHeight": 0.8, "alignValue": "left", "legend": { "showLegend": false, "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "single", "sort": "none" } }
+    },
+    {
+      "id": 7,
+      "type": "bargauge",
+      "title": "Top 5 interfaces by traffic (in + out)",
+      "description": "Which links carry the most traffic right now? gNMI, 1 m rate. Yellow from 40 Mbit/s: the containerlab software dataplane tops out around 50-100 Mbit/s.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "topk(5, device_interface:interface_in_bits:rate1m + device_interface:interface_out_bits:rate1m)", "legendFormat": "{{device}} {{interface}}", "instant": true, "range": false, "format": "time_series" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "min": 0,
+          "decimals": 1,
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 40000000 }, { "color": "red", "value": 80000000 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "orientation": "horizontal", "displayMode": "gradient", "showUnfilled": true, "valueMode": "color", "namePlacement": "left", "sizing": "auto" }
+    },
+    {
+      "id": 8,
+      "type": "bargauge",
+      "title": "Top 5 interfaces by errors (in + out)",
+      "description": "Which links are corrupting or rejecting frames? gNMI error packets per second, 1 m rate. Any value above 0 is red (an MTU black hole shows here).",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "topk(5, device_interface:interface_in_error_packets:rate1m + device_interface:interface_out_error_packets:rate1m)", "legendFormat": "{{device}} {{interface}}", "instant": true, "range": false, "format": "time_series" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "pps",
+          "min": 0,
+          "decimals": 2,
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 0.001 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "orientation": "horizontal", "displayMode": "gradient", "showUnfilled": true, "valueMode": "color", "namePlacement": "left", "sizing": "auto" }
+    }
+  ]
+}

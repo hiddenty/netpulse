@@ -1,0 +1,181 @@
+{
+  "uid": "netpulse-interface-drilldown",
+  "title": "netpulse / Interface drill-down",
+  "description": "What is happening on one interface? Traffic, state, errors, and gNMI vs SNMP.",
+  "tags": ["netpulse"],
+  "editable": false,
+  "graphTooltip": 1,
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "timezone": "browser",
+  "links": [
+    { "type": "dashboards", "tags": ["netpulse"], "asDropdown": true, "title": "netpulse dashboards", "includeVars": false, "keepTime": true }
+  ],
+  "annotations": { "list": [] },
+  "templating": {
+    "list": [
+      {
+        "name": "device",
+        "label": "Device",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+        "definition": "label_values(interface_in_octets{source=\"gnmi\"}, device)",
+        "query": { "qryType": 1, "query": "label_values(interface_in_octets{source=\"gnmi\"}, device)", "refId": "PrometheusVariableQueryEditor-VariableQuery" },
+        "refresh": 1,
+        "sort": 1,
+        "includeAll": false,
+        "multi": false,
+        "current": {},
+        "options": []
+      },
+      {
+        "name": "interface",
+        "label": "Interface",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+        "definition": "label_values(interface_in_octets{source=\"gnmi\", device=\"$device\"}, interface)",
+        "query": { "qryType": 1, "query": "label_values(interface_in_octets{source=\"gnmi\", device=\"$device\"}, interface)", "refId": "PrometheusVariableQueryEditor-VariableQuery" },
+        "refresh": 1,
+        "sort": 1,
+        "includeAll": false,
+        "multi": false,
+        "current": {},
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Traffic on $device $interface",
+      "description": "How much traffic does this interface carry, in each direction? gNMI, 1 m rate (recording rules). Dashed line: 40 Mbit/s, near the containerlab dataplane ceiling.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 9, "w": 16, "x": 0, "y": 0 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "device_interface:interface_in_bits:rate1m{device=\"$device\", interface=\"$interface\"}", "legendFormat": "in", "range": true },
+        { "refId": "B", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "device_interface:interface_out_bits:rate1m{device=\"$device\", interface=\"$interface\"}", "legendFormat": "out", "range": true }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "min": 0,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never", "thresholdsStyle": { "mode": "dashed" } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "transparent", "value": null }, { "color": "yellow", "value": 40000000 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "showLegend": true, "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max", "mean"] }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Link flaps in range",
+      "description": "Has this link flapped? Carrier transitions during the selected time range (a counter, so flaps between samples are still counted).",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 9, "w": 8, "x": 16, "y": 0 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "round(increase(interface_carrier_transitions{source=\"gnmi\", device=\"$device\", interface=\"$interface\"}[$__range]))", "instant": true, "range": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 1 }, { "color": "red", "value": 5 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "background", "graphMode": "none", "textMode": "value", "justifyMode": "center", "orientation": "auto" }
+    },
+    {
+      "id": 3,
+      "type": "state-timeline",
+      "title": "Oper and admin state of $device $interface",
+      "description": "Was the interface up the whole time, and if not, was it shut down on purpose? oper = link state, admin = configured state (gNMI on_change).",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 5, "w": 24, "x": 0, "y": 9 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "interface_oper_state{source=\"gnmi\", device=\"$device\", interface=\"$interface\"}", "legendFormat": "oper", "range": true },
+        { "refId": "B", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "interface_admin_state{source=\"gnmi\", device=\"$device\", interface=\"$interface\"}", "legendFormat": "admin", "range": true }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] },
+          "mappings": [
+            { "type": "value", "options": {
+              "-1": { "text": "unknown", "color": "purple", "index": 0 },
+              "0": { "text": "down", "color": "red", "index": 1 },
+              "1": { "text": "up", "color": "green", "index": 2 }
+            } }
+          ],
+          "custom": { "fillOpacity": 80, "lineWidth": 0 }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "admin" },
+            "properties": [
+              { "id": "mappings", "value": [ { "type": "value", "options": {
+                "-1": { "text": "unknown", "color": "purple", "index": 0 },
+                "0": { "text": "disabled", "color": "blue", "index": 1 },
+                "1": { "text": "enabled", "color": "green", "index": 2 }
+              } } ] }
+            ]
+          }
+        ]
+      },
+      "options": { "showValue": "auto", "mergeValues": true, "rowHeight": 0.8, "alignValue": "left", "legend": { "showLegend": false, "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "single", "sort": "none" } }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Inbound rate: gNMI vs SNMP",
+      "description": "Do the two collectors agree? Same counter (in-octets / ifHCInOctets), one line per source. 2 m window because SNMP refreshes only every ~20 s; expect SNMP to lag and step.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 14 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "rate(interface_in_octets{device=\"$device\", interface=\"$interface\"}[2m]) * 8", "legendFormat": "{{source}}", "range": true }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "min": 0,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "showPoints": "never", "thresholdsStyle": { "mode": "off" } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null } ] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "showLegend": true, "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "mean"] }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Errors and discards on $device $interface",
+      "description": "Is this interface dropping or corrupting packets? Packets per second (gNMI). Errors above 0 are a fault; the baseline has occasional discards (see docs/telemetry-map.md).",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 14 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "rate(interface_in_error_packets{source=\"gnmi\", device=\"$device\", interface=\"$interface\"}[$__rate_interval])", "legendFormat": "in errors", "range": true },
+        { "refId": "B", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "rate(interface_out_error_packets{source=\"gnmi\", device=\"$device\", interface=\"$interface\"}[$__rate_interval])", "legendFormat": "out errors", "range": true },
+        { "refId": "C", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "rate(interface_in_discarded_packets{source=\"gnmi\", device=\"$device\", interface=\"$interface\"}[$__rate_interval])", "legendFormat": "in discards", "range": true },
+        { "refId": "D", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "rate(interface_out_discarded_packets{source=\"gnmi\", device=\"$device\", interface=\"$interface\"}[$__rate_interval])", "legendFormat": "out discards", "range": true }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "pps",
+          "min": 0,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "showPoints": "never", "thresholdsStyle": { "mode": "dashed" } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "transparent", "value": null }, { "color": "red", "value": 0.1 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "showLegend": true, "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    }
+  ]
+}

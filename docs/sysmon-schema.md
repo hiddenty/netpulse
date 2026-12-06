@@ -3,13 +3,13 @@
 Origin: no external sysmon.sh path or repo URL was given, so `sysmon/sysmon.sh` was written in this repo (neither a submodule nor a copy).
 
 `sysmon --json` prints one JSON object per line (JSON Lines). `sysmon.service`
-runs `sysmon --json --interval 10` and appends to `/var/log/sysmon/sysmon.jsonl`.
+runs `sysmon --json --interval 10 --host labhost` and appends to `/var/log/sysmon/sysmon.jsonl`.
 Telegraf tails that file (`telegraf/telegraf.d/sysmon.conf`, json_v2 parser).
 
 ## Sample line (captured 2026-12-06 on the lab host)
 
 ```json
-{"ts":"2026-12-06T12:52:43Z","host":"Femi","uptime_seconds":22600.90,"cpu_percent":22.3,"cpu_count":4,"load1":3.21,"load5":2.77,"load15":2.30,"procs_running":8,"procs_total":1216,"mem_total_bytes":10431807488,"mem_available_bytes":3921825792,"swap_total_bytes":3221225472,"swap_free_bytes":3217776640,"disk_root_total_bytes":1081101176832,"disk_root_used_bytes":7758475264,"net_iface":"eth0","net_rx_bytes":418975518,"net_tx_bytes":5170850}
+{"ts":"2026-12-06T13:07:43Z","host":"labhost","uptime_seconds":23500.07,"cpu_percent":22.6,"cpu_count":4,"load1":6.38,"load5":4.35,"load15":3.45,"procs_running":2,"procs_total":1226,"mem_total_bytes":10431807488,"mem_available_bytes":3821539328,"swap_total_bytes":3221225472,"swap_free_bytes":3217776640,"disk_root_total_bytes":1081101176832,"disk_root_used_bytes":7762468864,"net_iface":"eth0","net_rx_bytes":418987469,"net_tx_bytes":5175945}
 ```
 
 ## Keys
@@ -20,7 +20,7 @@ Prometheus metric names are `sysmon_<key>`, with the labels `device` and
 | Key | JSON type | Unit | Source | Prometheus role |
 |---|---|---|---|---|
 | `ts` | string (RFC 3339, UTC, whole seconds) | time | `date -u` | **Timestamp** of the metric (`timestamp_path`), not a label or value |
-| `host` | string | | `/proc/sys/kernel/hostname` | **Label** `device`. One value per host, so cardinality is bounded |
+| `host` | string | | `--host` (sysmon.service: `labhost`); default `/proc/sys/kernel/hostname` | **Label** `device`. One fixed value, so cardinality is bounded |
 | `uptime_seconds` | number (float) | seconds | `/proc/uptime` | Value (gauge; drop = host reboot) |
 | `cpu_percent` | number (float, 1 decimal) | percent, 0-100, all cores | `/proc/stat` delta over the interval | Value (gauge) |
 | `cpu_count` | integer | cores | `nproc` | Value (gauge) |

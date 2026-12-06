@@ -9,7 +9,9 @@ Type=simple
 # Dedicated system user with no shell and no home: sysmon only reads /proc.
 User=sysmon
 Group=sysmon
-ExecStart=/usr/local/bin/sysmon --json --interval 10
+# --host labhost: fixed device label, independent of the machine's hostname
+# (stable if the lab moves to another machine; no personal name in the data).
+ExecStart=/usr/local/bin/sysmon --json --interval 10 --host labhost
 
 # stdout is APPENDED to the JSONL file (O_APPEND), so after logrotate's
 # copytruncate empties the file, new lines land at offset 0, not at the old end.

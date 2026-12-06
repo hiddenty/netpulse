@@ -55,7 +55,8 @@ topology:
     #   gitignored lab/clab-netpulse/ folder.
     # - containerlab expands env vars (dollar-sign syntax) across this WHOLE file,
     #   comments included. The three SNMP exec lines below, the three telegraf
-    #   env lines and the prometheus user line are the only dollar signs allowed. Never paste encrypted values
+    #   env lines, the prometheus user line and the two grafana admin env lines are
+    #   the only dollar signs allowed. Never paste encrypted values
     #   from `info` output (they start with a dollar sign) into this file or into
     #   configs/*.cli.
     srl1:
@@ -165,6 +166,30 @@ topology:
         - ../data/prometheus:/prometheus
       # Arguments to the image's entrypoint (/bin/prometheus).
       cmd: --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=15d --storage.tsdb.retention.size=2GB
+
+    # Grafana: datasource and dashboards provisioned from grafana/ (JSON in git
+    # is the source of truth; UI edits cannot be saved). UI: http://10.80.80.51:3000
+    # - No data volume on purpose: everything it shows is provisioned, so a fresh
+    #   database on each recreate is fine, and the admin password from .env is
+    #   applied every time (Grafana reads it only when it creates its database).
+    # - LAB SHORTCUT: plain HTTP, local admin account. Production: TLS, SSO
+    #   (OIDC/LDAP), no shared admin password.
+    grafana:
+      kind: linux
+      image: grafana/grafana:13.3.2
+      mgmt-ipv4: 10.80.80.51
+      mgmt-ipv6: fd00:10:80:80::51
+      binds:
+        - ../grafana/provisioning:/etc/grafana/provisioning:ro
+        - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
+      env:
+        GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER}"
+        GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD}"
+        GF_USERS_ALLOW_SIGN_UP: "false"
+        GF_ANALYTICS_REPORTING_ENABLED: "false"
+        GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+        GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+        GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/network-overview.json
 
   links:
     - endpoints: ["srl1:e1-1", "srl2:e1-1"]       # 10.1.12.0/31  srl1 .0  srl2 .1

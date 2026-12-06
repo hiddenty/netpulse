@@ -1,0 +1,18 @@
+# Grafana datasource, provisioned at startup (read-only in the UI).
+# Every dashboard in grafana/dashboards/ refers to it by the fixed uid below,
+# so dashboards keep working when Grafana's database is recreated.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: netpulse-prom
+    type: prometheus
+    access: proxy                     # Grafana's backend queries Prometheus; the browser never does
+    url: http://prometheus:9090       # containerlab node name, Docker DNS on netpulse-mgmt
+    isDefault: true
+    editable: false
+    jsonData:
+      # = Prometheus scrape_interval. Grafana uses it to size $__rate_interval
+      # (at least 4 x 15 s = 1 m), so rate() windows always hold enough samples.
+      timeInterval: 15s
+      httpMethod: POST

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # sysmon: host metrics for the netpulse lab host (the WSL VM that runs the lab).
 #
-# Usage: sysmon [--json] [--interval N]
+# Usage: sysmon [--json] [--interval N] [--host NAME]
 #   --json        one JSON object per line (JSON Lines), for Telegraf's tail input
 #   --interval N  print a sample every N seconds until stopped; CPU % is measured
 #                 over each interval. Without it: one sample, CPU over 1 s.
+#   --host NAME   value of the "host" key (becomes the Prometheus device label).
+#                 Default: the kernel hostname. sysmon.service uses "labhost".
 #
 # Reads only /proc, df and hostname: runs fine as an unprivileged user.
 # Schema (keys, types, units, label vs value): docs/sysmon-schema.md.
@@ -15,14 +17,19 @@ set -euo pipefail
 VERSION="1.0.0"
 json=0
 interval=0
+host_name=""
 
-usage() { sed -n '4,8p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '4,10p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --json)     json=1; shift ;;
     --interval) [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || { echo "sysmon: --interval needs a positive integer" >&2; exit 2; }
                 interval=$2; shift 2 ;;
+    # Restricted to hostname characters: the value goes into JSON unescaped and
+    # becomes a Prometheus label value.
+    --host)     [[ ${2:-} =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$ ]] || { echo "sysmon: --host needs 1-63 chars of A-Z a-z 0-9 . _ -" >&2; exit 2; }
+                host_name=$2; shift 2 ;;
     --version)  echo "sysmon $VERSION"; exit 0 ;;
     -h|--help)  usage; exit 0 ;;
     *)          echo "sysmon: unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -44,7 +51,7 @@ default_iface() {
 emit() {   # $1 = CPU % already computed
   local cpu_pct=$1 ts host up l1 l5 l15 procs iface
   ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  host=$(cat /proc/sys/kernel/hostname)
+  host=${host_name:-$(cat /proc/sys/kernel/hostname)}
   read -r up _ < /proc/uptime
   read -r l1 l5 l15 procs _ < /proc/loadavg
   iface=$(default_iface)

@@ -1,0 +1,166 @@
+{
+  "uid": "netpulse-pipeline-health",
+  "title": "netpulse / Pipeline health",
+  "description": "Can I trust the other dashboards? Scrapes, Telegraf errors and drops, rule evaluation.",
+  "tags": ["netpulse"],
+  "editable": false,
+  "graphTooltip": 1,
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "timezone": "browser",
+  "links": [
+    { "type": "dashboards", "tags": ["netpulse"], "asDropdown": true, "title": "netpulse dashboards", "includeVars": false, "keepTime": true }
+  ],
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Scrape targets up",
+      "description": "Is Prometheus reaching every target? up = 1 per target (job).",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 0 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "up", "legendFormat": "{{job}}", "instant": true, "range": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] },
+          "mappings": [ { "type": "value", "options": { "0": { "text": "DOWN", "color": "red", "index": 0 }, "1": { "text": "UP", "color": "green", "index": 1 } } } ]
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "background", "graphMode": "none", "textMode": "value_and_name", "justifyMode": "center", "orientation": "vertical" }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Rule evaluation failures (5 m)",
+      "description": "Are the recording rules computing? Failed evaluations in the last 5 minutes; above 0 means interface rate panels may be empty or stale.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 5, "w": 8, "x": 8, "y": 0 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "sum(increase(prometheus_rule_evaluation_failures_total[5m])) or vector(0)", "instant": true, "range": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none", "decimals": 0,
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "background", "graphMode": "none", "textMode": "value", "justifyMode": "center", "orientation": "auto" }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Telegraf output buffer fill",
+      "description": "Is Telegraf falling behind? Buffered metrics as a share of the buffer limit; when it is full, new metrics are dropped.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 5, "w": 8, "x": 16, "y": 0 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "100 * internal_write_buffer_size{source=\"internal\"} / internal_write_buffer_limit{source=\"internal\"}", "legendFormat": "{{output}}", "instant": true, "range": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent", "min": 0, "max": 100, "decimals": 1,
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 50 }, { "color": "red", "value": 80 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "value_and_name", "justifyMode": "center", "orientation": "auto" }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Scrape duration",
+      "description": "Are scrapes getting slow? Seconds per scrape, per job. Dashed lines: 5 s warning, 10 s = scrape_timeout (the scrape fails).",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "scrape_duration_seconds", "legendFormat": "{{job}}", "range": true }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s", "min": 0,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "showPoints": "never", "thresholdsStyle": { "mode": "dashed" } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "transparent", "value": null }, { "color": "yellow", "value": 5 }, { "color": "red", "value": 10 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "showLegend": true, "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Metrics gathered per input",
+      "description": "Is every Telegraf input still producing data? Metrics per second per input; a line dropping to 0 means a stalled gNMI stream, a failing SNMP poll or a silent sysmon.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "sum by (input) (rate(internal_gather_metrics_gathered{source=\"internal\"}[$__rate_interval]))", "legendFormat": "{{input}}", "range": true }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "showPoints": "never", "thresholdsStyle": { "mode": "off" } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null } ] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "showLegend": true, "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "min"] }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Telegraf gather errors per input (5 m)",
+      "description": "Is any Telegraf input failing? Gather errors in the last 5 minutes per input (auth, TLS, timeouts, parse errors). Anything above 0 is red.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 13 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "sum by (input) (increase(internal_gather_gather_errors{source=\"internal\"}[5m]))", "legendFormat": "{{input}}", "range": true }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none", "min": 0, "decimals": 0,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "showPoints": "never", "thresholdsStyle": { "mode": "line+area" } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "transparent", "value": null }, { "color": "red", "value": 1 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "showLegend": true, "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Telegraf dropped metrics (5 m)",
+      "description": "Is Telegraf losing data? Metrics dropped in the last 5 minutes: per output (buffer overflow) and agent-wide. Anything above 0 means gaps in the graphs.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 13 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "sum by (output) (increase(internal_write_metrics_dropped{source=\"internal\"}[5m]))", "legendFormat": "output {{output}}", "range": true },
+        { "refId": "B", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "sum(increase(internal_agent_metrics_dropped{source=\"internal\"}[5m]))", "legendFormat": "agent", "range": true }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none", "min": 0, "decimals": 0,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "showPoints": "never", "thresholdsStyle": { "mode": "line+area" } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "transparent", "value": null }, { "color": "red", "value": 1 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "showLegend": true, "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    }
+  ]
+}

@@ -1,0 +1,185 @@
+{
+  "uid": "netpulse-lab-host",
+  "title": "netpulse / Lab host",
+  "description": "Is the machine running the lab short of CPU, memory or disk? From sysmon (JSONL via Telegraf tail).",
+  "tags": ["netpulse"],
+  "editable": false,
+  "graphTooltip": 1,
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "timezone": "browser",
+  "links": [
+    { "type": "dashboards", "tags": ["netpulse"], "asDropdown": true, "title": "netpulse dashboards", "includeVars": false, "keepTime": true }
+  ],
+  "annotations": { "list": [] },
+  "templating": {
+    "list": [
+      {
+        "name": "host",
+        "label": "Host",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+        "description": "Hosts reporting NOW (instant query), not every value in the time range: label_values() kept a renamed host (old device value) listed, and sorted first, for an hour.",
+        "definition": "query_result(count by (device) (sysmon_cpu_percent))",
+        "query": { "qryType": 3, "query": "query_result(count by (device) (sysmon_cpu_percent))", "refId": "PrometheusVariableQueryEditor-VariableQuery" },
+        "regex": "/device=\"([^\"]+)\"/",
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": false,
+        "multi": false,
+        "current": {},
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "CPU busy",
+      "description": "Is the host CPU saturated right now? All cores, averaged over sysmon's 10 s interval.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "sysmon_cpu_percent{device=\"$host\"}", "instant": true, "range": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent", "min": 0, "max": 100, "decimals": 1,
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 70 }, { "color": "red", "value": 90 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "area", "textMode": "value", "justifyMode": "center", "orientation": "auto" }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Memory used",
+      "description": "Is the host running out of memory? 100 - MemAvailable / MemTotal (available, not free: page cache counts as usable).",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "100 * (1 - sysmon_mem_available_bytes{device=\"$host\"} / sysmon_mem_total_bytes{device=\"$host\"})", "instant": true, "range": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent", "min": 0, "max": 100, "decimals": 1,
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 80 }, { "color": "red", "value": 90 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "area", "textMode": "value", "justifyMode": "center", "orientation": "auto" }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Root disk used",
+      "description": "Is the root filesystem filling up? Prometheus TSDB (data/prometheus) and container images live here.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "100 * sysmon_disk_root_used_bytes{device=\"$host\"} / sysmon_disk_root_total_bytes{device=\"$host\"}", "instant": true, "range": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent", "min": 0, "max": 100, "decimals": 1,
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 80 }, { "color": "red", "value": 90 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "area", "textMode": "value", "justifyMode": "center", "orientation": "auto" }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Load per core (1 m)",
+      "description": "Are more tasks waiting for CPU than there are cores? load1 / cores; above 1 means a queue is forming.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "sysmon_load1{device=\"$host\"} / sysmon_cpu_count{device=\"$host\"}", "instant": true, "range": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none", "min": 0, "decimals": 2,
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 1 }, { "color": "red", "value": 2 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "area", "textMode": "value", "justifyMode": "center", "orientation": "auto" }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "CPU busy over time",
+      "description": "When was the host CPU busy? Compare with traffic tests on the interface dashboard.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "sysmon_cpu_percent{device=\"$host\"}", "legendFormat": "cpu busy", "range": true }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent", "min": 0, "max": 100,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never", "thresholdsStyle": { "mode": "dashed" } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "transparent", "value": null }, { "color": "yellow", "value": 70 }, { "color": "red", "value": 90 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi", "sort": "none" } }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Memory: used vs total",
+      "description": "How close is used memory to the total, and is it growing? Used = MemTotal - MemAvailable.",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "sysmon_mem_total_bytes{device=\"$host\"} - sysmon_mem_available_bytes{device=\"$host\"}", "legendFormat": "used", "range": true },
+        { "refId": "B", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "sysmon_mem_total_bytes{device=\"$host\"}", "legendFormat": "total", "range": true }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes", "min": 0,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never", "thresholdsStyle": { "mode": "off" } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null } ] }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "total" }, "properties": [ { "id": "custom.fillOpacity", "value": 0 }, { "id": "custom.lineStyle", "value": { "fill": "dash", "dash": [10, 10] } } ] }
+        ]
+      },
+      "options": { "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi", "sort": "none" } }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Root disk used over time",
+      "description": "Is the disk filling steadily (e.g. Prometheus TSDB growth up to its 2 GB cap)?",
+      "datasource": { "type": "prometheus", "uid": "netpulse-prom" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 13 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "netpulse-prom" }, "expr": "100 * sysmon_disk_root_used_bytes{device=\"$host\"} / sysmon_disk_root_total_bytes{device=\"$host\"}", "legendFormat": "root used", "range": true }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent", "min": 0, "max": 100,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never", "thresholdsStyle": { "mode": "dashed" } },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "transparent", "value": null }, { "color": "yellow", "value": 80 }, { "color": "red", "value": 90 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi", "sort": "none" } }
+    }
+  ]
+}

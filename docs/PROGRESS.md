@@ -21,9 +21,10 @@ Timestamps are local time with UTC offset (WAT = UTC+01:00).
 | 3 | Telegraf: gNMI + SNMP → Prometheus exposition, `docs/labels.md` | ✅ Done (see 13:05 entry) |
 | 4 | Prometheus: scrape, recording rules, `make check`, CI | ✅ Done (see 13:30 entry) |
 | 5 | sysmon: systemd service → JSONL → Telegraf tail | ✅ Done (see 14:05 entry) |
-| 6+ | Alertmanager, Grafana, chaos, analysis | ⬜ Next |
+| 6 | Grafana: provisioned datasource + four dashboards | ✅ Done (see 15:05 entry) |
+| 7+ | Alertmanager, chaos, analysis | ⬜ Next |
 
-**Next step:** Phase 6. `make up` now runs `sudo sysmon/install.sh` first
+**Next step:** Phase 7. `make up` now runs `sudo sysmon/install.sh` first
 (may ask for a password). Before pushing: point `origin` at the GitHub repo,
 replace OWNER/REPO in the README badge, install and log in to `gh`, then push
 and watch the first CI run. After any PC/WSL restart, run
@@ -69,6 +70,54 @@ and watch the first CI run. After any PC/WSL restart, run
 ---
 
 ## Log
+
+### 2026-12-06 15:05 +01:00: Phase 6: Grafana, provisioned datasource and four dashboards
+
+**What**
+Delivery mode (Femi's Phase 6 spec). Grafana node `grafana/grafana:13.3.2`
+(newest 13.3.x tag on Docker Hub; 13.3.3/13.3.4 do not exist) at
+10.80.80.51:3000, admin login from .env (GRAFANA_ADMIN_USER/PASSWORD, checked by
+`make up`), no data volume (everything is provisioned). Datasource
+`netpulse-prom` (fixed uid, timeInterval 15s). Dashboard provider
+(allowUiUpdates false, disableDeletion). Telegraf `inputs.internal`
+(device=telegraf, source=internal). Four hand-written dashboards with fixed uids
+(network-overview, interface-drilldown, lab-host, pipeline-health); each panel's
+description is the operator question it answers. `scripts/lint_dashboards.py`
+(offline, in `make check` and CI) and `scripts/check_grafana.py`
+(`make check-grafana`: search API, variables, every query via the datasource
+proxy). Also: sysmon `--host NAME`; sysmon.service uses `--host labhost`
+(Femi's decision), docs updated.
+
+**Findings**
+- label_values() lists every value seen in the dashboard range, sorted: after the
+  Femi -> labhost rename the lab-host dropdown defaulted to the stale `Femi`
+  for an hour. Lab-host variable now uses query_result() (hosts reporting now).
+  The checker passed at first because Prometheus returns samples up to 5 min old.
+- `meta.canSave` is true for admins, but saving a provisioned dashboard is
+  refused (HTTP 400 "Cannot save provisioned dashboard"): allowUiUpdates works.
+- Grafana logs an error when provisioning/alerting/ is missing: added (empty).
+- containerlab logs each exec command with variables expanded, so `make up`
+  prints the SNMP community in the terminal (not in any file in git). LAB
+  SHORTCUT; production: SNMPv3 (authPriv) with credentials from a secret store.
+- Old `device="Femi"` sysmon series stay in the TSDB until 15-day retention
+  (no admin API to delete; not needed).
+
+**Files changed**
+`grafana/provisioning/datasources/prometheus.yml`,
+`grafana/provisioning/dashboards/provider.yml`,
+`grafana/provisioning/alerting/.gitkeep`, `grafana/dashboards/*.json` (4),
+`telegraf/telegraf.d/internal.conf`, `scripts/check_grafana.py`,
+`scripts/lint_dashboards.py` (all new), `lab/netpulse.clab.yml`, `Makefile`,
+`.env.example`, `sysmon/sysmon.sh`, `sysmon/sysmon.service`,
+`docs/sysmon-schema.md`, `docs/labels.md`, `CLAUDE.md`, `docs/PROGRESS.md`
+
+**Verified?** Yes. Preflight against a throwaway Grafana container (33/33
+queries). Femi ran `make down && make up` (sysmon: 2 changes, restarted with
+labhost; 9 containers up). `make check-grafana`: all 4 dashboards listed, every
+panel query returns data through Grafana's datasource proxy (0 failures);
+lab-host resolves to labhost. Save of a provisioned dashboard refused.
+`make check` OK (promtool + dashboard lint). Screenshots under iperf3 load:
+still to do (Femi, docs/img/). Committed locally; not pushed (no GitHub remote).
 
 ### 2026-12-06 14:05 +01:00: Phase 5: sysmon JSONL into Telegraf via systemd and tail
 
