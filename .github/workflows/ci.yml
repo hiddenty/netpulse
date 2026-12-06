@@ -1,0 +1,19 @@
+# CI: validate Prometheus config, recording rules and rule unit tests on every
+# push. Runs `make check`, the same target used locally, so both use promtool
+# from the pinned image (PROM_IMAGE in the Makefile, prom/prometheus:v3.16.0).
+name: ci
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  promtool:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: promtool check config, check rules, test rules
+        run: make check

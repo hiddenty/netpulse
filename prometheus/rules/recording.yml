@@ -1,0 +1,30 @@
+# Recording rules: per-interface rates from the gNMI source.
+#
+# Naming: level:metric:operation (Prometheus convention).
+#   level      device_interface  = the labels the result keeps
+#   metric     the source metric (renamed when the unit changes: octets -> bits)
+#   operation  rate1m            = rate over a 1 m window
+#
+# sum by (device, interface) keeps exactly the level's labels and drops job,
+# instance and source. source="gnmi" is selected explicitly: SNMP refreshes
+# only every ~20 s, so a 1 m window would be too short for it (telemetry-map
+# rule 5).
+#
+# Window 1m = 4 scrapes at 15 s, each with a fresh 10 s gNMI sample.
+# rate() handles counter resets (router reboot) by itself.
+
+groups:
+  - name: interface_rates_gnmi
+    interval: 15s
+    rules:
+      - record: device_interface:interface_in_bits:rate1m
+        expr: sum by (device, interface) (rate(interface_in_octets{source="gnmi"}[1m])) * 8
+
+      - record: device_interface:interface_out_bits:rate1m
+        expr: sum by (device, interface) (rate(interface_out_octets{source="gnmi"}[1m])) * 8
+
+      - record: device_interface:interface_in_error_packets:rate1m
+        expr: sum by (device, interface) (rate(interface_in_error_packets{source="gnmi"}[1m]))
+
+      - record: device_interface:interface_out_error_packets:rate1m
+        expr: sum by (device, interface) (rate(interface_out_error_packets{source="gnmi"}[1m]))

@@ -11,6 +11,10 @@
 clab-*/
 *.clab.yml.bak
 
+# --- Service data ----------------------------------------------------------
+# Prometheus TSDB (bind-mounted into the prometheus node). Runtime data, never commit.
+data/
+
 # --- Python ----------------------------------------------------------------
 __pycache__/
 *.py[cod]

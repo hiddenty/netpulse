@@ -1,0 +1,54 @@
+# Unit tests for rules/recording.yml. Run: make check (promtool test rules).
+#
+# Synthetic counters, one sample every 15 s (= scrape interval):
+#   in_octets   +93750 per 15 s = 6250 B/s = 50000 bit/s (the lab's iperf3 rate)
+#   out_octets  +0             = idle
+#   in_errors   +3 per 15 s    = 0.2 packets/s
+# An SNMP series with a different rate checks that only source="gnmi" is used,
+# and the expected labels check that job/instance/source are dropped.
+# round(..., 0.001): rate() extrapolation gives e.g. 49999.999999999996, and
+# promtool compares exactly. round() also drops the metric name, hence labels only.
+
+rule_files:
+  - ../rules/recording.yml
+
+evaluation_interval: 15s
+
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'interface_in_octets{device="srl1",interface="ethernet-1/2",source="gnmi",job="telegraf",instance="telegraf:9273"}'
+        values: '0+93750x8'
+      - series: 'interface_in_octets{device="srl1",interface="ethernet-1/2",source="snmp",job="telegraf",instance="telegraf:9273"}'
+        values: '0+999999x8'
+      - series: 'interface_out_octets{device="srl1",interface="ethernet-1/2",source="gnmi",job="telegraf",instance="telegraf:9273"}'
+        values: '5000+0x8'
+      - series: 'interface_in_error_packets{device="srl1",interface="ethernet-1/2",source="gnmi",job="telegraf",instance="telegraf:9273"}'
+        values: '0+3x8'
+      - series: 'interface_out_error_packets{device="srl1",interface="ethernet-1/2",source="gnmi",job="telegraf",instance="telegraf:9273"}'
+        values: '0+0x8'
+
+    promql_expr_test:
+      - expr: round(device_interface:interface_in_bits:rate1m, 0.001)
+        eval_time: 2m
+        exp_samples:
+          - labels: '{device="srl1",interface="ethernet-1/2"}'
+            value: 50000
+
+      - expr: round(device_interface:interface_out_bits:rate1m, 0.001)
+        eval_time: 2m
+        exp_samples:
+          - labels: '{device="srl1",interface="ethernet-1/2"}'
+            value: 0
+
+      - expr: round(device_interface:interface_in_error_packets:rate1m, 0.001)
+        eval_time: 2m
+        exp_samples:
+          - labels: '{device="srl1",interface="ethernet-1/2"}'
+            value: 0.2
+
+      - expr: round(device_interface:interface_out_error_packets:rate1m, 0.001)
+        eval_time: 2m
+        exp_samples:
+          - labels: '{device="srl1",interface="ethernet-1/2"}'
+            value: 0

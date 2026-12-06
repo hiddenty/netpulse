@@ -54,8 +54,8 @@ topology:
     #   (found 2026-12-05). The saved value is encrypted and lives in the
     #   gitignored lab/clab-netpulse/ folder.
     # - containerlab expands env vars (dollar-sign syntax) across this WHOLE file,
-    #   comments included. The three SNMP exec lines below and the three telegraf
-    #   env lines are the only dollar signs allowed. Never paste encrypted values
+    #   comments included. The three SNMP exec lines below, the three telegraf
+    #   env lines and the prometheus user line are the only dollar signs allowed. Never paste encrypted values
     #   from `info` output (they start with a dollar sign) into this file or into
     #   configs/*.cli.
     srl1:
@@ -136,6 +136,32 @@ topology:
         GNMI_PASSWORD: "${GNMI_PASSWORD}"
         SNMP_COMMUNITY: "${SNMP_COMMUNITY}"
       cmd: telegraf --config /etc/telegraf/telegraf.conf --config-directory /etc/telegraf/telegraf.d
+
+    # Prometheus: scrapes telegraf:9273 and itself every 15 s, evaluates
+    # prometheus/rules/. UI/API: http://10.80.80.41:9090 (from WSL).
+    # - Image tag must match PROM_IMAGE in the Makefile (make check / CI).
+    # - TSDB in data/prometheus/ (gitignored, created by `make up`). Not a
+    #   Docker named volume: containerlab (0.83) treats every bind source as a
+    #   host path and refuses "volume-name:/prometheus". Survives `make down`,
+    #   `make clean` and image upgrades. Delete it only on purpose.
+    # - Runs as the host user (`make up` exports NETPULSE_UID/GID) so it can
+    #   write data/prometheus/ without chmod 777 or sudo chown. Deploy with
+    #   `make up`, not plain containerlab, or these two variables are empty.
+    # - Retention: whichever limit is hit first, 15 days or 2 GB.
+    # - Reload config/rules without a restart: docker kill -s HUP clab-netpulse-prometheus
+    # - LAB SHORTCUT: no TLS or auth on :9090. Production: web.config.file with
+    #   TLS + basic auth (or an authenticating reverse proxy).
+    prometheus:
+      kind: linux
+      image: prom/prometheus:v3.16.0
+      mgmt-ipv4: 10.80.80.41
+      mgmt-ipv6: fd00:10:80:80::41
+      user: "${NETPULSE_UID}:${NETPULSE_GID}"
+      binds:
+        - ../prometheus:/etc/prometheus:ro
+        - ../data/prometheus:/prometheus
+      # Arguments to the image's entrypoint (/bin/prometheus).
+      cmd: --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=15d --storage.tsdb.retention.size=2GB
 
   links:
     - endpoints: ["srl1:e1-1", "srl2:e1-1"]       # 10.1.12.0/31  srl1 .0  srl2 .1

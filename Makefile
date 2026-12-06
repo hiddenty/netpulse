@@ -7,6 +7,15 @@
 
 TOPO := lab/netpulse.clab.yml
 
+# Same tag as the prometheus node in $(TOPO): change both together.
+PROM_IMAGE := prom/prometheus:v3.16.0
+# promtool from that image, with prometheus/ mounted where the node mounts it,
+# so rule_files paths in prometheus.yml resolve the same way.
+PROMTOOL   := docker run --rm --entrypoint promtool -v $(CURDIR)/prometheus:/etc/prometheus:ro -w /etc/prometheus $(PROM_IMAGE)
+# Host paths prometheus/rules/*.yml -> container paths /etc/prometheus/rules/*.yml
+PROM_RULES := $(patsubst prometheus/%,/etc/prometheus/%,$(wildcard prometheus/rules/*.yml))
+PROM_TESTS := $(patsubst prometheus/%,/etc/prometheus/%,$(wildcard prometheus/tests/*.yml))
+
 # These targets are actions, not files. .PHONY stops Make from skipping them
 # if a file with the same name ever appears in the repo.
 .PHONY: up down clean status check
@@ -23,6 +32,9 @@ TOPO := lab/netpulse.clab.yml
 # The placeholder from .env.example is refused, so the lab never runs with it.
 # GNMI_USERNAME/GNMI_PASSWORD reach Telegraf through containerlab env expansion
 # into a double-quoted YAML value, so double quotes, `$` and backslashes are refused.
+# data/prometheus/ (Prometheus TSDB) must exist before deploy: containerlab
+# refuses missing bind paths. The prometheus node runs as NETPULSE_UID:GID
+# (the host user) so it can write there.
 up:
 	@test -f .env || { echo "ERROR: .env missing. Run: cp .env.example .env  (then set SNMP_COMMUNITY)"; exit 1; }
 	@set -a; . ./.env; set +a; \
@@ -36,6 +48,8 @@ up:
 	  { echo "ERROR: GNMI_PASSWORD is still the .env.example placeholder"; exit 1; }; \
 	if printf '%s%s' "$$GNMI_USERNAME" "$$GNMI_PASSWORD" | grep -q '["$$\\]'; then \
 	  echo "ERROR: GNMI_USERNAME/GNMI_PASSWORD must not contain double quotes, dollar signs or backslashes"; exit 1; fi; \
+	mkdir -p data/prometheus; \
+	export NETPULSE_UID=$$(id -u) NETPULSE_GID=$$(id -g); \
 	containerlab deploy -t $(TOPO)
 
 # Remove the lab's containers and links. Keeps lab/clab-netpulse/ (lab CA,
@@ -54,5 +68,10 @@ clean:
 status:
 	containerlab inspect -t $(TOPO)
 
+# Validate Prometheus config, rules and rule unit tests with promtool from the
+# pinned image: no local install, and CI (.github/workflows/ci.yml) runs this
+# same target, so local and CI checks cannot drift apart.
 check:
-	@echo "check: not implemented yet"
+	$(PROMTOOL) check config /etc/prometheus/prometheus.yml
+	$(PROMTOOL) check rules $(PROM_RULES)
+	$(PROMTOOL) test rules $(PROM_TESTS)

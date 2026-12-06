@@ -19,12 +19,13 @@ Timestamps are local time with UTC offset (WAT = UTC+01:00).
 | 1 | Containerlab lab: SR Linux topology and startup configs | ✅ Done (committed `9a336e5`; IPv6 pin live check still pending) |
 | 2 | gNMI/SNMP hands-on lessons → `docs/telemetry-map.md` | ✅ Done (committed `51820a4`) |
 | 3 | Telegraf: gNMI + SNMP → Prometheus exposition, `docs/labels.md` | ✅ Done (see 13:05 entry) |
-| 4 | Prometheus | ⬜ Next |
-| 5+ | Alertmanager, Grafana, sysmon, chaos, analysis | ⬜ Not started |
+| 4 | Prometheus: scrape, recording rules, `make check`, CI | ✅ Done (see 13:30 entry) |
+| 5+ | Alertmanager, Grafana, sysmon, chaos, analysis | ⬜ Next |
 
-**Next step:** Phase 4, Prometheus: scrape `telegraf:9273` (10.80.80.31) on
-netpulse-mgmt. After any
-PC/WSL restart, run `make down && make up` before using the lab (00:37 entry).
+**Next step:** Phase 5. Before pushing: point `origin` at the GitHub repo,
+replace OWNER/REPO in the README badge, install and log in to `gh`, then push
+and watch the first CI run. After any PC/WSL restart, run
+`make down && make up` before using the lab (00:37 entry).
 
 **Open items**
 - Lab limitation (confirmed 2026-12-05 23:50; memory confirmed 2026-12-06
@@ -66,6 +67,58 @@ PC/WSL restart, run `make down && make up` before using the lab (00:37 entry).
 ---
 
 ## Log
+
+### 2026-12-06 13:30 +01:00: Phase 4: Prometheus, recording rules, make check, CI
+
+**What**
+Delivery mode (Femi's Phase 4 spec). New `prometheus` node
+(`prom/prometheus:v3.16.0`, 10.80.80.41:9090, retention 15d / 2GB, runs as
+the host UID:GID). `prometheus/prometheus.yml`: scrape `telegraf:9273` and
+itself every 15 s, rules from `rules/*.yml`. `prometheus/rules/recording.yml`:
+`device_interface:interface_{in,out}_bits:rate1m` and
+`device_interface:interface_{in,out}_error_packets:rate1m`
+(gNMI only, `sum by (device, interface)`). `prometheus/tests/recording_test.yml`:
+promtool unit tests (added per CLAUDE.md, beyond the spec). Makefile: `check`
+runs promtool check config, check rules, test rules in the pinned image;
+`up` creates `data/prometheus/` and exports NETPULSE_UID/GID.
+`.github/workflows/ci.yml` runs `make check` on every push. README CI badge
+with an OWNER/REPO placeholder. `data/` gitignored.
+
+**Deviation from the spec (decided by Femi)**
+TSDB is a host directory bind (`data/prometheus/`), not a Docker named
+volume. Containerlab 0.83 checks every bind source as a host path:
+`netpulse-prometheus-data:/prometheus` failed with "Failed to verify bind
+path: stat .../lab/netpulse-prometheus-data". The node runs as the host user so
+it can write the folder (no chmod 777 / sudo chown). Push skipped (Femi:
+commit only): `origin` is the local Windows copy and `gh` is not installed.
+
+**Findings**
+- promtool compares unit-test values exactly; rate() extrapolation gave
+  49999.999999999996 for 50000, so tests wrap expressions in
+  `round(..., 0.001)`. Mutation check: removing `source="gnmi"` from the
+  rules makes the test fail (583333 bit/s), so the test does guard the filter.
+- Recording rules return 8 series, not 9: srl2 ethernet-1/3 is
+  admin-disabled and SR Linux publishes no counters for it.
+- Under 50 Mbit/s iperf3, `in_bits:rate1m` on srl1 e1-3 read 45.9 Mbit/s
+  (expected ~52.5 with overhead). One reading only; likely jitter from 10 s gNMI
+  samples scraped every 15 s and timestamped at scrape time. For dashboards,
+  consider 2m windows or Telegraf `export_timestamp` (test first: it changes
+  staleness handling).
+- Lab shortcut: no TLS/auth on :9090 (production: web.config.file or an
+  authenticating proxy).
+
+**Files changed**
+`lab/netpulse.clab.yml`, `prometheus/prometheus.yml`,
+`prometheus/rules/recording.yml`, `prometheus/tests/recording_test.yml`
+(all new except the topology), `Makefile`, `.github/workflows/ci.yml` (new),
+`README.md`, `.gitignore`, `CLAUDE.md`, `docs/PROGRESS.md`
+
+**Verified?** Yes, locally; CI not run (no GitHub remote). `make check`:
+config valid, 4 rules found, unit tests SUCCESS. After `make up` (applied
+only the new node): log shows retention 15d / 2GiB, config loaded, ready.
+After 2+ min: targets API `prometheus` and `telegraf` both up, no errors;
+rules API all 4 rules `ok`, each with 8 non-empty series labelled only
+device + interface. Topology: 8 dollar signs, YAML parses.
 
 ### 2026-12-06 13:12 +01:00: Phase 3 addendum: per-process CPU and memory
 
