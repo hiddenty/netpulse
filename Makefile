@@ -24,10 +24,21 @@ AMTOOL     := docker run --rm --entrypoint amtool -v $(CURDIR)/alertmanager:/etc
 # when its image name changes, not when a tag is rebuilt.
 RECEIVER_IMAGE := netpulse/alert-receiver:1.0.1
 
+# Analysis runtime (analysis/Dockerfile: pinned Python + analysis/requirements.txt).
+# Bump the tag when requirements.txt changes; code is bind-mounted, not baked in.
+# Runs as the host user on the host network, so PROM_URL can be the
+# Prometheus node's management address and the reports belong to you.
+ANALYSIS_IMAGE := netpulse/analysis:1.0.0
+PROM_URL ?= http://10.80.80.41:9090
+WINDOW   ?= 24h
+ANALYSIS := docker run --rm --network host -u $$(id -u):$$(id -g) -e PROM_URL=$(PROM_URL) \
+            -v $(CURDIR):/work -w /work $(ANALYSIS_IMAGE)
+
 # These targets are actions, not files. .PHONY stops Make from skipping them
 # if a file with the same name ever appears in the repo.
 .PHONY: up down clean status check check-prometheus check-alertmanager check-dashboards \
-        check-receiver check-grafana install-sysmon build-receiver
+        check-receiver check-grafana install-sysmon build-receiver \
+        build-analysis report test-analysis
 
 # Load .env into the environment, check it, then deploy.
 # `set -a` marks every variable the sourced file defines for export, so
@@ -111,7 +122,7 @@ status:
 # pinned image: no local install, and CI (.github/workflows/ci.yml) runs this
 # same target, so local and CI checks cannot drift apart.
 # Each part is its own target so CI shows them as separate steps.
-check: check-prometheus check-alertmanager check-dashboards check-receiver
+check: check-prometheus check-alertmanager check-dashboards check-receiver test-analysis
 
 # promtool: config (also loads the rule files), rules, and rule unit tests
 # (prometheus/tests/*.yml: recording rules and alerts).
@@ -130,6 +141,20 @@ check-dashboards:
 # Syntax check without writing __pycache__ into the repo.
 check-receiver:
 	python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' alertmanager/receiver/receiver.py
+
+# --- Analysis (Phase 9) -------------------------------------------------------
+build-analysis:
+	docker build -q -t $(ANALYSIS_IMAGE) analysis
+
+# Health report from the live lab: reports/<UTC date>/report.md + 5 PNG + 5 CSV.
+#   make report               last 24 h (or as much as Prometheus holds)
+#   make report WINDOW=6h
+report: build-analysis
+	$(ANALYSIS) python -m analysis.report --window $(WINDOW)
+
+# Unit tests for analysis/ (no lab needed). CI runs pytest directly.
+test-analysis: build-analysis
+	$(ANALYSIS) python -m pytest analysis/tests -q -p no:cacheprovider
 
 # Live check against the running lab: Grafana lists every dashboard and every
 # panel query returns data through the provisioned datasource.

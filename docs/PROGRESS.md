@@ -24,9 +24,10 @@ Timestamps are local time with UTC offset (WAT = UTC+01:00).
 | 6 | Grafana: provisioned datasource + four dashboards | ✅ Done (see 15:05 entry) |
 | 7 | Alerting: 8 tested rules, runbooks, Alertmanager + webhook receiver | ✅ Done (see 15:40 entry) |
 | 8 | Chaos: fault scripts, event log, detection times, findings | ✅ Done (see 17:05 entry) |
-| 9+ | Analysis | ⬜ Next |
+| 9 | Analysis: Prometheus-to-pandas health report, tests, CI | ✅ Done (see 17:30 entry) |
+| 10+ | Next phase | ⬜ Next |
 
-**Next step:** Phase 9. traffic_profile.sh is running (24 h, started 16:01 UTC; stop: pkill -f traffic_profile.sh). `make up` runs `sysmon/install.sh` with sudo only when sysmon changed
+**Next step:** Phase 10. traffic_profile.sh is running (24 h, started 16:01 UTC; stop: pkill -f traffic_profile.sh). `make up` runs `sysmon/install.sh` with sudo only when sysmon changed
 (may ask for a password). Before pushing: point `origin` at the GitHub repo,
 replace OWNER/REPO in the README badge, install and log in to `gh`, then push
 and watch the first CI run. After any PC/WSL restart, run
@@ -72,6 +73,53 @@ and watch the first CI run. After any PC/WSL restart, run
 ---
 
 ## Log
+
+### 2026-12-06 17:30 +01:00: Phase 9: Prometheus-to-pandas health report
+
+**What**
+Delivery mode (Femi's Phase 9 spec). `analysis/`: `prom.py` (query_range ->
+tidy DataFrame, chunked under the 11,000-point limit, PROM_URL from env),
+`metrics.py` (one pure function per question + shared helpers:
+counter_deltas, chaos_runs, bgp_flap_times, classify_flaps), `charts.py`,
+`report.py` (`python -m analysis.report --window 24h` -> reports/<UTC
+date>/report.md + 5 PNG + 5 CSV; states the real window and that traffic is
+synthetic), `tests/` (31 pytest cases incl. counter resets and gaps),
+`explore.ipynb`, pinned `requirements.txt`, `Dockerfile`
+(netpulse/analysis:1.0.0), `README.md`. Makefile: `report` (WINDOW=24h),
+`test-analysis` (in `make check`), `build-analysis`. CI: setup-python 3.14 +
+`pytest analysis/tests -q`. First report committed: reports/2026-12-06/.
+
+**Why these choices**
+- Rates from raw counters in pandas (not PromQL rate()) so reset and gap
+  handling are explicit and unit-tested.
+- Utilisation on 5-minute averages; capacity is an explicit assumption
+  (50 Mbit/s = measured clean dataplane ceiling, docs/findings.md).
+
+**Findings while building**
+- Off-by-one bucketing: bucketing intervals by END put the boundary interval
+  in the next bucket (test caught peak 96% vs 100%). Fixed: bucket by start.
+- First report ranked BGP-only links top on ~10 discards in ~2,900 packets
+  (9,500 ppm): small-sample noise. Fix: --min-packets 100,000 to be ranked.
+- 14:00:45 UTC: all six BGP sessions show one non-established sample but the
+  established-transitions counters never moved: telemetry artefact. It alone
+  put four peers under 99.9% (15 s of 4 h). Fix: classify_flaps (chaos /
+  unconfirmed / unexplained); only unexplained drops escalate.
+- The report correctly flags srl1-srl2 14:31:15 as a real, unlogged drop: the
+  Phase 7 manual sr_cli validation, before chaos/events.jsonl existed.
+- gNMI vs SNMP: median gap 0.18%, bias -0.04%; worst buckets are lab start-up
+  and a traffic step (SNMP 30 s poll timing). Partial buckets excluded (90%
+  coverage). Verdict: dashboards on gNMI, SNMP as cross-check and fallback
+  (srl2 ethernet-1/3 is SNMP-only).
+- Prometheus holds 4 h 06 min, not 24 h: the report says so.
+
+**Files changed**
+`analysis/*` (new), `reports/2026-12-06/*` (new), `Makefile`,
+`.github/workflows/ci.yml`, `.gitignore`, `CLAUDE.md`, `docs/PROGRESS.md`
+
+**Verified?** Yes for local: `pytest analysis/tests -q` 31 passed (bare
+pytest, as CI runs it, and via `make test-analysis`); `make check` passes;
+`make report` wrote report.md + 5 PNG + 5 CSV (charts inspected); notebook
+cells executed end to end. CI: not run (no GitHub remote; push fails).
 
 ### 2026-12-06 17:05 +01:00: Phase 8: chaos scripts with event log
 

@@ -1,0 +1,27 @@
+# netpulse analysis: exact versions, resolved together on Python 3.14
+# (python:3.14.2-slim-trixie, the analysis image base). Direct dependencies
+# first, then everything they pull in, so an install is reproducible.
+# Bump the tag ANALYSIS_IMAGE in the Makefile when this file changes.
+requests==2.34.2
+pandas==3.1.2
+matplotlib==3.11.2
+pytest==9.2.0
+
+# transitive
+certifi==2026.11.20
+charset-normalizer==3.5.3
+contourpy==1.4.0
+cycler==0.12.1
+fonttools==4.69.1
+idna==3.21
+iniconfig==2.3.1
+kiwisolver==1.5.1
+numpy==2.5.5
+packaging==26.4
+pillow==13.0.0
+pluggy==1.7.0
+Pygments==2.21.0
+pyparsing==3.3.3
+python-dateutil==4.0.0
+tzdata==2026.6
+urllib3==2.8.0

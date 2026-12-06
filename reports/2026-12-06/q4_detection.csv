@@ -1,0 +1,5 @@
+fault,expected,runs,detected,missed,alerted,median_s,worst_s,for_s,overhead_s
+bgp_flap,BGPSessionFlapping,2,2,0,0,114.000,156.000,0.000,114.000
+impair,(none),2,0,0,0,,,,
+kill_collector,TelemetryMissing,1,1,0,0,175.000,175.000,120.000,55.000
+link_down,InterfaceDown,2,1,1,0,108.000,108.000,60.000,48.000

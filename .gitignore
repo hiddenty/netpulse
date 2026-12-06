@@ -40,3 +40,7 @@ Thumbs.db
 # Event log and traffic profile output written by chaos/*.sh (runtime data).
 chaos/events.jsonl
 chaos/*.log
+
+# --- Python test/runtime caches -------------------------------------------------
+.pytest_cache/
+.venv/
