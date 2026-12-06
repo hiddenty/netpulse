@@ -23,6 +23,15 @@ route:
   group_interval: 2m
   # Re-send a still-firing group, so a forgotten alert keeps reminding.
   repeat_interval: 4h
+  routes:
+    # Critical alerts: same grouping, but a 30s group_interval. Found by
+    # chaos/link_down.sh (docs/findings.md): a NEW alert joining a group that
+    # was already notified waits for the group's next group_interval flush.
+    # With 2m, InterfaceDown fired for 90 s and resolved before the flush, so
+    # its firing notification was never sent (only "resolved" arrived).
+    - matchers:
+        - severity = "critical"
+      group_interval: 30s
 
 receivers:
   - name: alert-receiver

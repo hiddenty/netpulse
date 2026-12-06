@@ -35,3 +35,8 @@ Thumbs.db
 *:Zone.Identifier
 .vscode/
 .idea/
+
+# --- Chaos runtime --------------------------------------------------------
+# Event log and traffic profile output written by chaos/*.sh (runtime data).
+chaos/events.jsonl
+chaos/*.log

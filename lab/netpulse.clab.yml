@@ -206,8 +206,12 @@ topology:
       image: prom/alertmanager:v0.33.0
       mgmt-ipv4: 10.80.80.61
       mgmt-ipv6: fd00:10:80:80::61
+      # The FOLDER is mounted, not the single file: editors and tools replace
+      # a file (new inode) and a single-file bind keeps showing the old one,
+      # so a reload would load stale config (found in Phase 8). Reload after
+      # editing: curl -X POST http://10.80.80.61:9093/-/reload
       binds:
-        - ../alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+        - ../alertmanager:/etc/alertmanager:ro
       cmd: --config.file=/etc/alertmanager/alertmanager.yml --storage.path=/alertmanager
 
     # alert-receiver: Alertmanager webhook -> data/alerts/alerts.jsonl (one

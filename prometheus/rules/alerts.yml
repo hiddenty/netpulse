@@ -95,11 +95,16 @@ groups:
       # sporadic counter is in-discarded-packets, not errors); the MTU black
       # hole of 2026-12-05 produced errors at the client's packet rate.
       # `direction` label: in and out fire as separate alerts.
+      # rate over [1m], not [5m]: with [5m] a single short burst keeps the rate
+      # above 1/s for ~5 minutes AFTER it ends, so `for: 5m` measured the
+      # window, not the errors (chaos/impair.sh: a 35 s burst of ~1,500 errors
+      # stayed pending 4m56s). With [1m] the condition holds only while errors
+      # continue (+1 m), so `for: 5m` means ~5 minutes of sustained errors.
       - alert: InterfaceErrorsRising
         expr: |
-          label_replace(sum by (device, interface) (rate(interface_in_error_packets{source="gnmi"}[5m])) > 1, "direction", "in", "", "")
+          label_replace(sum by (device, interface) (rate(interface_in_error_packets{source="gnmi"}[1m])) > 1, "direction", "in", "", "")
           or
-          label_replace(sum by (device, interface) (rate(interface_out_error_packets{source="gnmi"}[5m])) > 1, "direction", "out", "", "")
+          label_replace(sum by (device, interface) (rate(interface_out_error_packets{source="gnmi"}[1m])) > 1, "direction", "out", "", "")
         for: 5m
         labels:
           severity: warning

@@ -205,13 +205,12 @@ tests:
         values: '0+30x60'             # 2 errors/s for 15 m
       - series: 'interface_out_error_packets{source="gnmi", device="srl1", interface="ethernet-1/3"}'
         values: '0x60'
-      # srl2: also 2 errors/s, but the counter resets from ~1,000,000 to 0 at 6m
-      # (router restart), inside the 5 m window at 10m. rate() treats the drop as
-      # a reset and keeps reading ~2/s (1.89: the increments between the last
-      # sample and the restart are lost, as on a real router); deriv()/delta()
-      # would see a fall and drop the alert.
+      # srl2: also 2 errors/s, but the counter resets from ~1,000,000 to 0 at 7m
+      # (router restart). The alert must stay active through it (for: 5m runs
+      # from ~5m to 10m): rate() treats the drop as a reset; deriv()/delta()
+      # would read a fall, the condition would break and the for timer restart.
       - series: 'interface_in_error_packets{source="gnmi", device="srl2", interface="ethernet-1/2"}'
-        values: '1000000+30x23 0+30x40'
+        values: '1000000+30x27 0+30x40'
       - series: 'interface_out_error_packets{source="gnmi", device="srl2", interface="ethernet-1/2"}'
         values: '0x63'
       # srl3: 0.2 errors/s, below the threshold: no alert.
@@ -240,8 +239,25 @@ tests:
               direction: in
             exp_annotations:
               summary: "Errors rising on srl2 ethernet-1/2 (in)"
-              description: "Interface ethernet-1/2 on device srl2 has in errors at 1.89 packets/s (threshold 1/s) for 5 minutes."
+              description: "Interface ethernet-1/2 on device srl2 has in errors at 2.00 packets/s (threshold 1/s) for 5 minutes."
               runbook_url: docs/runbooks/InterfaceErrorsRising.md
+
+  # --- InterfaceErrorsRising: a short burst is not "sustained" -------------
+  # Found by chaos/impair.sh: a ~1 minute burst of errors (here 50/s for 60 s,
+  # 3,000 errors) then none. A [5m] rate window stays above 1/s for ~6 minutes
+  # after the burst starts and would fire at ~7m15s; the [1m] window holds for
+  # ~2 minutes only.
+  - name: InterfaceErrorsRising short burst does not fire
+    interval: 15s
+    input_series:
+      - series: 'interface_in_error_packets{source="gnmi", device="srl3", interface="ethernet-1/1"}'
+        values: '0x8 750+750x3 3000x40'
+      - series: 'interface_out_error_packets{source="gnmi", device="srl3", interface="ethernet-1/1"}'
+        values: '0x52'
+    alert_rule_test:
+      - eval_time: 7m30s
+        alertname: InterfaceErrorsRising
+        exp_alerts: []
 
   # --- RouterCPUHigh --------------------------------------------------------
   - name: RouterCPUHigh

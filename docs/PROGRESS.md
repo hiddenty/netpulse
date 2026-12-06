@@ -23,9 +23,10 @@ Timestamps are local time with UTC offset (WAT = UTC+01:00).
 | 5 | sysmon: systemd service → JSONL → Telegraf tail | ✅ Done (see 14:05 entry) |
 | 6 | Grafana: provisioned datasource + four dashboards | ✅ Done (see 15:05 entry) |
 | 7 | Alerting: 8 tested rules, runbooks, Alertmanager + webhook receiver | ✅ Done (see 15:40 entry) |
-| 8+ | Chaos, analysis | ⬜ Next |
+| 8 | Chaos: fault scripts, event log, detection times, findings | ✅ Done (see 17:05 entry) |
+| 9+ | Analysis | ⬜ Next |
 
-**Next step:** Phase 8. `make up` runs `sysmon/install.sh` with sudo only when sysmon changed
+**Next step:** Phase 9. traffic_profile.sh is running (24 h, started 16:01 UTC; stop: pkill -f traffic_profile.sh). `make up` runs `sysmon/install.sh` with sudo only when sysmon changed
 (may ask for a password). Before pushing: point `origin` at the GitHub repo,
 replace OWNER/REPO in the README badge, install and log in to `gh`, then push
 and watch the first CI run. After any PC/WSL restart, run
@@ -71,6 +72,50 @@ and watch the first CI run. After any PC/WSL restart, run
 ---
 
 ## Log
+
+### 2026-12-06 17:05 +01:00: Phase 8: chaos scripts with event log
+
+**What**
+Delivery mode (Femi's Phase 8 spec). `chaos/`: `bgp_flap.sh`, `link_down.sh`,
+`impair.sh` (containerlab tools netem; prints netem and SR Linux counter
+deltas), `kill_collector.sh`, `traffic_profile.sh` (iperf3 client1 -> client2,
+2-40 Mbit/s by hour of day, 24 h), shared `lib.sh` (argument checks, restore on
+exit/Ctrl-C, one JSON event per start/end in `chaos/events.jsonl`, UTC ISO
+8601), `detect.py` (event -> pending -> firing -> delivered, from the
+Prometheus alerts API and the receiver log), `README.md`. `docs/findings.md`:
+detection times, impair counter result, failed alerts and fixes.
+`traffic_profile.sh` started with nohup at 16:01 UTC (log:
+chaos/traffic_profile.log, gitignored with events.jsonl).
+
+**Findings** (details: docs/findings.md)
+- Detection (event -> receiver): BGPSessionFlapping +156 s, InterfaceDown
+  +108 s (after fix), TelemetryMissing +175 s; impair (20% loss): no alert,
+  correctly.
+- 20% netem loss moves NO SR Linux error/discard counter on either end; it
+  shows only as in < out packets and TCP retransmits.
+- FAILED: InterfaceDown fired 90 s but was delivered only as "resolved": a new
+  alert in an already-notified group waits for group_interval (2m). Fix:
+  critical child route, group_interval 30s; retest delivered at +108 s.
+- Alertmanager single-file bind kept the old inode, so /-/reload loaded stale
+  config. Fix: bind the alertmanager/ folder.
+- NEAR MISS: an iperf3 catch-up burst (74 Mbit/s, above the dataplane's ~50)
+  caused in-error-packets, and InterfaceErrorsRising (rate[5m], for 5m) stayed
+  pending 4m56s after a 35 s burst. Fix: rate[1m] + a "short burst" unit test
+  (mutation check 13/13); traffic_profile uses --fq-rate pacing.
+- Edit tool on \\wsl.localhost drops the exec bit (impair.sh failed to start
+  once): chmod +x and git update-index --chmod=+x at commit.
+
+**Files changed**
+`chaos/*` (8 new), `docs/findings.md` (new), `alertmanager/alertmanager.yml`,
+`lab/netpulse.clab.yml`, `prometheus/rules/alerts.yml`,
+`prometheus/tests/alerts_test.yml`, `.gitignore`, `CLAUDE.md`, `docs/PROGRESS.md`
+
+**Verified?** Yes. Each fault script run (bgp_flap and link_down twice: before
+and after the Alertmanager fix; impair twice: second run with the fixed
+script). Alerts confirmed through Prometheus /api/v1/alerts and
+data/alerts/alerts.jsonl (chaos/detect.py). `make check` passes (alert tests
+incl. the new burst case). traffic_profile.sh running (iperf3 at 30 Mbit/s
+for hour 17, survives the session). Committed; push fails (no GitHub remote).
 
 ### 2026-12-06 15:40 +01:00: Phase 7: tested alert rules and Alertmanager routing
 
