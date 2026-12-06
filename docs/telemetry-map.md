@@ -1,7 +1,8 @@
 # Telemetry map
 
 What netpulse collects from srl1-3, over which protocol, how often, and why.
-This is the contract for the Telegraf step. Every path and OID below was
+Implemented in `telegraf/telegraf.d/gnmi.conf` and `snmp.conf`. Labels are
+defined in `docs/labels.md`. Every path and OID below was
 checked against the running lab (SR Linux 26.7.2, containerlab) on
 2026-12-06 with `scripts/explore.sh`. Nothing here is assumed from vendor docs.
 
@@ -46,8 +47,11 @@ Path prefixes used below:
 ## Interfaces
 
 `ethernet-1/*` matches all 58 ports, of which 55 are uncabled and report
-`down`. Telegraf keeps only the cabled ports: ethernet-1/1-3 on srl1/srl3 and
-ethernet-1/1-2 on srl2.
+`down`. Telegraf keeps ethernet-1/1-3 on every router. That includes srl2's
+uncabled ethernet-1/3, which shows `admin_state` 0 (disabled). The gNMI
+subscription takes the whole `statistics` container, so it also exports
+`in_packets`, `out_packets`, `interface_transitions` and `link_transitions`.
+Mirror counters are dropped.
 
 | Metric | gNMI path / SNMP OID | Protocol | Mode, interval | Reason |
 |---|---|---|---|---|
@@ -61,9 +65,9 @@ ethernet-1/1-2 on srl2.
 | Multicast pkts in/out | `IFX.8` ifHCInMulticastPkts, `IFX.12` ifHCOutMulticastPkts | SNMP | poll 30s | Cross-check |
 | Broadcast pkts in/out | `IF/statistics/in-broadcast-packets`, `out-broadcast-packets` | gNMI | sample 10s | Broadcast storms show here first |
 | Broadcast pkts in/out | `IFX.9` ifHCInBroadcastPkts, `IFX.13` ifHCOutBroadcastPkts | SNMP | poll 30s | Cross-check |
-| Errors in/out | `IF/statistics/in-error-packets`, `out-error-packets` | gNMI | sample 10s | Alert on rate > 0. SNMP has only Counter32 `ifInErrors` (rule 3) |
+| Errors in/out | `IF/statistics/in-error-packets`, `out-error-packets` | gNMI | sample 10s | Alert on rate > 0 (an oversized-frame / MTU black hole shows here). SNMP has only Counter32 `ifInErrors` (rule 3) |
 | FCS errors in | `IF/statistics/in-fcs-error-packets` | gNMI | sample 10s | Layer-1 / cabling faults; no IF-MIB equivalent |
-| Discards in/out | `IF/statistics/in-discarded-packets`, `out-discarded-packets` | gNMI | sample 10s | Congestion and MTU drops (the client-link MTU issue shows here) |
+| Discards in/out | `IF/statistics/in-discarded-packets`, `out-discarded-packets` | gNMI | sample 10s | Congestion and policy drops. Baseline has sporadic discards (source unknown), so alert on a rate threshold, not > 0 |
 | Carrier transitions | `IF/statistics/carrier-transitions` | gNMI | sample 10s | Counter of link flaps, so a flap between samples is still caught |
 | Oper state | `IF/oper-state` | gNMI | on_change, hb 30s | Link down reported within ms. Ref: `ifOperStatus` 1.3.6.1.2.1.2.2.1.8 |
 | Admin state | `IF/admin-state` | gNMI | on_change, hb 30s | Tells "shut by operator" apart from "failed" |

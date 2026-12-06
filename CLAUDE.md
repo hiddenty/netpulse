@@ -82,5 +82,5 @@ Grafana provisioning. The goal is real expertise, not only a working repo.
 
 \## Current phase
 
-Phase 1 done: SR Linux eBGP lab (lab/). Next: Phase 2, Telegraf. (Update this line at the end of every phase.)
+Phases 1-3 done: SR Linux eBGP lab (lab/); gNMI/SNMP exploration and telemetry map (docs/telemetry-map.md); Telegraf collection with Prometheus exposition (telegraf/, docs/labels.md). Next: Phase 4, Prometheus. (Update this line at the end of every phase.)
 

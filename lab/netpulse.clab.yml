@@ -46,12 +46,18 @@ topology:
     # The exec below replaces that community with SNMP_COMMUNITY from .env.
     # - exec runs on EVERY deploy (unlike the .cli overlay), so rotating the
     #   community is: edit .env, then `make down && make up`.
-    # - sr_cli -e = candidate mode, -c = commit at end. Running config only, not
-    #   saved; the next deploy applies it again.
+    # - sr_cli -e = candidate mode, -c = commit at end. That changes the running
+    #   config only, so the second exec saves it as the startup config.
+    #   Why: Docker's restart policy (unless-stopped) restarts the containers after
+    #   a WSL/PC reboot WITHOUT containerlab, so no exec runs and SR Linux boots
+    #   from its saved config. Unsaved, the community fell back to "public"
+    #   (found 2026-12-05). The saved value is encrypted and lives in the
+    #   gitignored lab/clab-netpulse/ folder.
     # - containerlab expands env vars (dollar-sign syntax) across this WHOLE file,
-    #   comments included. The three exec lines below are the only dollar signs
-    #   allowed. Never paste encrypted values from `info` output (they start with
-    #   a dollar sign) into this file or into configs/*.cli.
+    #   comments included. The three SNMP exec lines below and the three telegraf
+    #   env lines are the only dollar signs allowed. Never paste encrypted values
+    #   from `info` output (they start with a dollar sign) into this file or into
+    #   configs/*.cli.
     srl1:
       kind: nokia_srlinux
       mgmt-ipv4: 10.80.80.11
@@ -59,6 +65,7 @@ topology:
       startup-config: configs/srl1.cli
       exec:
         - sr_cli -ec "set / system snmp access-group SNMPv2-RO-Community community-entry RO-Community community ${SNMP_COMMUNITY}"
+        - sr_cli "save startup"
     srl2:
       kind: nokia_srlinux
       mgmt-ipv4: 10.80.80.12
@@ -66,6 +73,7 @@ topology:
       startup-config: configs/srl2.cli
       exec:
         - sr_cli -ec "set / system snmp access-group SNMPv2-RO-Community community-entry RO-Community community ${SNMP_COMMUNITY}"
+        - sr_cli "save startup"
     srl3:
       kind: nokia_srlinux
       mgmt-ipv4: 10.80.80.13
@@ -73,13 +81,22 @@ topology:
       startup-config: configs/srl3.cli
       exec:
         - sr_cli -ec "set / system snmp access-group SNMPv2-RO-Community community-entry RO-Community community ${SNMP_COMMUNITY}"
+        - sr_cli "save startup"
 
     # Clients keep their default route on eth0 (mgmt). Only lab prefixes go via eth1.
+    #
+    # MTU: clab creates veths with MTU 9500, but SR Linux ports take 9232 and the
+    # routed subinterfaces have ip-mtu 1500. Oversized client frames are dropped
+    # as in-error-packets before the router can send ICMP "frag needed", so TCP
+    # stalls (PMTUD black hole, found 2026-12-05). Set only the client end to
+    # 1500, like a real access host. A link-level `mtu:` would also shrink the
+    # router's end below its configured port MTU (9232).
     client1:
       kind: linux
       mgmt-ipv4: 10.80.80.21
       mgmt-ipv6: fd00:10:80:80::21
       exec:
+        - ip link set dev eth1 mtu 1500
         - ip addr add 192.168.1.10/24 dev eth1
         - ip route add 10.0.0.0/24 via 192.168.1.1      # router loopbacks
         - ip route add 10.1.0.0/16 via 192.168.1.1      # p2p links (traceroute hops)
@@ -89,11 +106,36 @@ topology:
       mgmt-ipv4: 10.80.80.22
       mgmt-ipv6: fd00:10:80:80::22
       exec:
+        - ip link set dev eth1 mtu 1500
         - ip addr add 192.168.3.10/24 dev eth1
         - ip route add 10.0.0.0/24 via 192.168.3.1
         - ip route add 10.1.0.0/16 via 192.168.3.1
         - ip route add 192.168.0.0/22 via 192.168.3.1
         - iperf3 -s -D                                  # always-on iperf3 server for client1
+
+    # Telegraf: gNMI + SNMP collector, Prometheus exposition on :9273.
+    # Config in telegraf/ (spec: docs/telemetry-map.md, labels: docs/labels.md).
+    # - Reaches the routers by their short names (srl1-3), which containerlab
+    #   registers in Docker DNS on netpulse-mgmt.
+    # - Only the lab CA CERTIFICATE is mounted, never ca.key.
+    # - Credentials come from .env via `make up` (exported, then expanded here);
+    #   Telegraf reads them as env vars in telegraf.d/*.conf.
+    # - restart policy: Docker restarts it after a reboot like the other nodes;
+    #   unlike the router links, it needs nothing from containerlab to work.
+    telegraf:
+      kind: linux
+      image: telegraf:1.40.4
+      mgmt-ipv4: 10.80.80.31
+      mgmt-ipv6: fd00:10:80:80::31
+      binds:
+        - ../telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro
+        - ../telegraf/telegraf.d:/etc/telegraf/telegraf.d:ro
+        - clab-netpulse/.tls/ca/ca.pem:/etc/telegraf/certs/lab-ca.pem:ro
+      env:
+        GNMI_USERNAME: "${GNMI_USERNAME}"
+        GNMI_PASSWORD: "${GNMI_PASSWORD}"
+        SNMP_COMMUNITY: "${SNMP_COMMUNITY}"
+      cmd: telegraf --config /etc/telegraf/telegraf.conf --config-directory /etc/telegraf/telegraf.d
 
   links:
     - endpoints: ["srl1:e1-1", "srl2:e1-1"]       # 10.1.12.0/31  srl1 .0  srl2 .1

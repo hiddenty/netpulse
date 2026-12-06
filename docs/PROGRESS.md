@@ -17,12 +17,14 @@ Timestamps are local time with UTC offset (WAT = UTC+01:00).
 |-------|-------|-------|
 | 0 | Scaffolding: folders, .gitignore, .env.example, README, Makefile, LICENSE | ✅ Done (committed `1efc8da`) |
 | 1 | Containerlab lab: SR Linux topology and startup configs | ✅ Done (committed `9a336e5`; IPv6 pin live check still pending) |
-| 2 | gNMI/SNMP hands-on lessons → `docs/telemetry-map.md`, then Telegraf | 🔧 Lessons 1-8 done, `telemetry-map.md` done; Telegraf next |
-| 3+ | Prometheus, Alertmanager, Grafana, sysmon, chaos, analysis | ⬜ Not started |
+| 2 | gNMI/SNMP hands-on lessons → `docs/telemetry-map.md` | ✅ Done (committed `51820a4`) |
+| 3 | Telegraf: gNMI + SNMP → Prometheus exposition, `docs/labels.md` | ✅ Done (see 13:05 entry) |
+| 4 | Prometheus | ⬜ Next |
+| 5+ | Alertmanager, Grafana, sysmon, chaos, analysis | ⬜ Not started |
 
-**Next step:** Telegraf (steps 10-12; plan in the 09:55 entry), built from
-`docs/telemetry-map.md`. Decide first: MTU fix for client links (awaiting
-go) and per-process collection. After any
+**Next step:** Phase 4, Prometheus: scrape `telegraf:9273` (10.80.80.31) on
+netpulse-mgmt. Still open from Phase 3: per-process collection (decided yes,
+6-process short list; not in the Phase 3 spec, so not built yet). After any
 PC/WSL restart, run `make down && make up` before using the lab (00:37 entry).
 
 **Open items**
@@ -33,13 +35,14 @@ PC/WSL restart, run `make down && make up` before using the lab (00:37 entry).
   60-63% when the host alone was loaded. Label it "host CPU as seen by SR
   Linux". Production alternative: hardware or VM-based nodes (vrnetlab, SR
   Linux VM image). Per-process data IS per router.
-- MTU mismatch on client links (found 2026-12-05 ~20:30 during gNMI lessons).
-  Client eth1 MTU 9500 (containerlab veth default), SR Linux port MTU 9232,
-  subinterface ip-mtu 1500. Full-size TCP segments (~9.5 kB) exceed the port
-  MTU, so they are dropped as `in-error-packets` on srl1 e1-3 before ICMP
-  "frag needed" can be sent: a PMTUD black hole. iperf3 connects but moves
-  0 bytes. Workaround: `iperf3 -M 1400`. Proposed fix: `mtu: 1500` on the two
-  client links in the topology (awaiting go).
+- Sporadic `in-discarded-packets` on the client-facing ports (srl1/srl3
+  e1-3), source not identified (found 2026-12-06 12:38). +12 in the ~4 min
+  after deploy (identical on both routers), then +1 in 60 s, then 0 in 75 s.
+  Clients sent no non-TCP frames in a 75 s capture; IPv6 is disabled on the
+  subinterface. Not traffic-related (unchanged by 2 × 10 s iperf3). For
+  alerting: do not alert on discards > 0; use a rate threshold, and look at
+  the source again if it matters (e.g. `show interface ethernet-1/3 detail`
+  or the drop reasons the platform reports).
 - SR Linux container dataplane tops out around 50-100 Mbit/s here: 50M is
   clean, 100M has heavy retransmits. Use `-b 50M` for tests.
 - Stale repo copy at `/mnt/c/Users/dell/Documents/projectNetpulse`. Work only
@@ -64,6 +67,91 @@ PC/WSL restart, run `make down && make up` before using the lab (00:37 entry).
 ---
 
 ## Log
+
+### 2026-12-06 13:05 +01:00: Phase 3: Telegraf gNMI + SNMP collection, Prometheus exposition
+
+**What**
+Delivery mode (Femi's Phase 3 spec). New `telegraf` node in the topology
+(`telegraf:1.40.4`, 10.80.80.31, binds `telegraf/telegraf.conf`,
+`telegraf/telegraf.d/`, and the lab CA certificate only). `gnmi.conf`:
+11 subscriptions from docs/telemetry-map.md (interface stats sample 10 s,
+oper/admin-state and BGP session-state/last-established on_change with
+30 s heartbeat, BGP transitions and route counts sample 10 s, CPU 10 s,
+memory 30 s), proto encoding, TLS verified against the lab CA. `snmp.conf`:
+ifXTable HC counters + ifName tag + sysUpTime, every 30 s, numeric OIDs.
+`telegraf.conf`: rename (device/source/interface/peer/afi_safi), enum
+(session_state 1-6 as TIMETRA-BGP-MIB, oper_state up 1/down 0, admin_state
+enable 1/disable 0, unknown -1), starlark (last_established -> Unix seconds),
+`prometheus_client` on :9273 (metric_version 2, string_as_label false).
+New `docs/labels.md`. Makefile `up` now checks GNMI_USERNAME/PASSWORD.
+CLAUDE.md current phase -> Phase 4. Phase numbering in the status table
+follows Femi's spec (exploration = 2, Telegraf = 3, Prometheus = 4).
+
+**Why / findings**
+- `clab-netpulse-srlN` does NOT resolve in Docker DNS: in this containerlab
+  version the SR Linux container shares the network namespace of a
+  `clab-netpulse-srlN-netns` helper, and the helper carries the DNS names
+  (including the short `srlN`). `srlN` is also in each node's cert SAN, so
+  Telegraf uses `srl1:57400` / `udp://srl1:161` and the device tag is
+  already `srl1`.
+- gNMI plugin uses the tag name `source` for the device, so the inputs set a
+  temporary `collector` tag and `processors.rename` moves source -> device
+  first, then collector -> source.
+- `prefix_tag_key_with_path = true` avoids the `name` collision between
+  `/interface[name]` and `/network-instance[name]`.
+- prometheus_client defaults `string_as_label = true` (every string field
+  becomes a label); set false.
+- `make up` on the running lab applied only the new node (containerlab
+  "Apply summary"); no destroy needed, routers kept running.
+- Not built: per-process collection (not in the spec).
+- Lab shortcuts: SNMPv2c, factory admin gNMI login, containerlab lab CA.
+  `lab/clab-netpulse/.tls/ca/ca.key` is mode 664 (group-writable,
+  world-readable); only `ca.pem` is mounted.
+
+**Files changed**
+`lab/netpulse.clab.yml`, `telegraf/telegraf.conf` (new),
+`telegraf/telegraf.d/gnmi.conf` (new), `telegraf/telegraf.d/snmp.conf` (new),
+`docs/labels.md` (new), `docs/telemetry-map.md`, `.env.example`, `Makefile`,
+`CLAUDE.md`, `docs/PROGRESS.md`
+
+**Verified?** Yes. `telegraf --test --test-wait 15` in `telegraf:1.40.4`
+on netpulse-mgmt: exit 0, 97 metrics, every one with `device` and `source`,
+no leftover `collector`/`name`/`host` tags. After `make up`: Telegraf log
+clean (inputs gnmi, snmp; processors enum, rename, starlark; listening on
+:9273). `/metrics`: 288 series, 32 families. srl1 ethernet-1/1
+`interface_in_octets` gnmi 17009 = snmp 17009, `out_octets` 17057 = 17057
+(gap 0, idle link). `bgp_neighbor_session_state` = 6 with `peer` for all six
+sessions. on_change series still present 2.5 min after start (heartbeat
+works). Topology: YAML parses, 6 dollar signs, 0 CR bytes in all new files.
+Makefile credential filter tested (accepts `NokiaSrl1!`, rejects `"`, `$`, `\`).
+
+### 2026-12-06 12:42 +01:00: Fix: client-link MTU black hole
+
+**What**
+`lab/netpulse.clab.yml`: first `exec` line on client1 and client2 is now
+`ip link set dev eth1 mtu 1500`, with a comment explaining why. Redeployed
+with `make down && make up` (approved by Femi).
+
+**Why (root cause, from the 2026-12-05 ~20:30 finding)**
+containerlab veths default to MTU 9500, SR Linux ports accept 9232, and the
+routed subinterfaces have ip-mtu 1500. Full-size client TCP segments were
+dropped as `in-error-packets` before the router could send ICMP "frag
+needed", so TCP never reduced its segment size (PMTUD black hole). Fixed on
+the client end only: a link-level `mtu: 1500` would also set the router's
+veth below its configured port MTU (9232), a mismatch inside the router.
+Plan: re-inject this fault deliberately in the chaos phase (the
+`in-error-packets` alert should catch it). Also decided: per-process
+collection yes (6-process short list), as the last Telegraf sub-step.
+
+**Files changed**
+`lab/netpulse.clab.yml`, `docs/PROGRESS.md`
+
+**Verified?** Yes. YAML parses; 3 dollar signs (the exec lines); 0 CR bytes.
+After deploy: client eth1 MTU 1500 on both; BGP established; iperf3 without
+`-M` 50.0 Mbit/s both directions (12 retransmits each, normal at the
+dataplane ceiling); `in-error-packets` 0 on srl1/srl3 e1-3 before and after;
+DF ping 1472 B payload OK, 1473 B refused locally ("Message too large").
+Side finding: sporadic `in-discarded-packets` (open item). Not committed.
 
 ### 2026-12-06 11:50 +01:00: Phase 2: lesson 8, explore.sh and telemetry-map.md (delivery mode)
 
