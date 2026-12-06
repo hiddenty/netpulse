@@ -1,0 +1,35 @@
+# netpulse sysmon: lab-host metrics as JSON Lines for Telegraf (tail input).
+# Installed to /etc/systemd/system/sysmon.service by sysmon/install.sh.
+[Unit]
+Description=netpulse sysmon (host metrics as JSON Lines)
+Documentation=file:///usr/local/bin/sysmon
+
+[Service]
+Type=simple
+# Dedicated system user with no shell and no home: sysmon only reads /proc.
+User=sysmon
+Group=sysmon
+ExecStart=/usr/local/bin/sysmon --json --interval 10
+
+# stdout is APPENDED to the JSONL file (O_APPEND), so after logrotate's
+# copytruncate empties the file, new lines land at offset 0, not at the old end.
+StandardOutput=append:/var/log/sysmon/sysmon.jsonl
+StandardError=journal
+
+Restart=on-failure
+RestartSec=5
+
+# Hardening: read-only view of the system, no privilege escalation.
+NoNewPrivileges=yes
+ProtectSystem=strict
+# strict makes /var read-only for the service; keep its log dir writable.
+ReadWritePaths=/var/log/sysmon
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

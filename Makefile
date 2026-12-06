@@ -18,7 +18,7 @@ PROM_TESTS := $(patsubst prometheus/%,/etc/prometheus/%,$(wildcard prometheus/te
 
 # These targets are actions, not files. .PHONY stops Make from skipping them
 # if a file with the same name ever appears in the repo.
-.PHONY: up down clean status check
+.PHONY: up down clean status check install-sysmon
 
 # Load .env into the environment, check it, then deploy.
 # `set -a` marks every variable the sourced file defines for export, so
@@ -35,7 +35,7 @@ PROM_TESTS := $(patsubst prometheus/%,/etc/prometheus/%,$(wildcard prometheus/te
 # data/prometheus/ (Prometheus TSDB) must exist before deploy: containerlab
 # refuses missing bind paths. The prometheus node runs as NETPULSE_UID:GID
 # (the host user) so it can write there.
-up:
+up: install-sysmon
 	@test -f .env || { echo "ERROR: .env missing. Run: cp .env.example .env  (then set SNMP_COMMUNITY)"; exit 1; }
 	@set -a; . ./.env; set +a; \
 	printf '%s' "$$SNMP_COMMUNITY" | grep -Eqx '[A-Za-z0-9_-]{8,32}' || \
@@ -51,6 +51,13 @@ up:
 	mkdir -p data/prometheus; \
 	export NETPULSE_UID=$$(id -u) NETPULSE_GID=$$(id -g); \
 	containerlab deploy -t $(TOPO)
+
+# Install or refresh sysmon.service on the lab host (idempotent: a second run
+# reports only "ok"). Needs root, so sudo may ask for your password. `make up`
+# runs it first because the telegraf node bind-mounts /var/log/sysmon, which
+# containerlab requires to exist.
+install-sysmon:
+	sudo sysmon/install.sh
 
 # Remove the lab's containers and links. Keeps lab/clab-netpulse/ (lab CA,
 # node TLS certs, generated inventory) so the next `make up` reuses them.

@@ -20,9 +20,11 @@ Timestamps are local time with UTC offset (WAT = UTC+01:00).
 | 2 | gNMI/SNMP hands-on lessons → `docs/telemetry-map.md` | ✅ Done (committed `51820a4`) |
 | 3 | Telegraf: gNMI + SNMP → Prometheus exposition, `docs/labels.md` | ✅ Done (see 13:05 entry) |
 | 4 | Prometheus: scrape, recording rules, `make check`, CI | ✅ Done (see 13:30 entry) |
-| 5+ | Alertmanager, Grafana, sysmon, chaos, analysis | ⬜ Next |
+| 5 | sysmon: systemd service → JSONL → Telegraf tail | ✅ Done (see 14:05 entry) |
+| 6+ | Alertmanager, Grafana, chaos, analysis | ⬜ Next |
 
-**Next step:** Phase 5. Before pushing: point `origin` at the GitHub repo,
+**Next step:** Phase 6. `make up` now runs `sudo sysmon/install.sh` first
+(may ask for a password). Before pushing: point `origin` at the GitHub repo,
 replace OWNER/REPO in the README badge, install and log in to `gh`, then push
 and watch the first CI run. After any PC/WSL restart, run
 `make down && make up` before using the lab (00:37 entry).
@@ -67,6 +69,50 @@ and watch the first CI run. After any PC/WSL restart, run
 ---
 
 ## Log
+
+### 2026-12-06 14:05 +01:00: Phase 5: sysmon JSONL into Telegraf via systemd and tail
+
+**What**
+Delivery mode (Femi's Phase 5 spec). No sysmon.sh source was given (path
+placeholder left in the spec; none found on the machine), so
+`sysmon/sysmon.sh` was written in the repo: `--json` (JSON Lines, 19 keys
+from /proc, df, hostname) and `--interval N`. `sysmon/sysmon.service`
+(user `sysmon`, `--json --interval 10`, stdout `append:` to
+/var/log/sysmon/sysmon.jsonl, stderr to the journal, Restart=on-failure,
+hardened). `sysmon/logrotate.conf` (daily / 50M, 7 kept, copytruncate,
+`su sysmon sysmon`). `sysmon/install.sh` (idempotent). 
+`telegraf/telegraf.d/sysmon.conf` (tail + json_v2, timestamp from `ts`,
+tag `host` -> `device`, `source=sysmon`). Telegraf node binds
+/var/log/sysmon read-only. Makefile `install-sysmon`; `up` depends on it.
+`docs/sysmon-schema.md` (keys, types, units, label vs value, origin
+line); `docs/labels.md` (device/source values).
+
+**Findings**
+- Telegraf 1.40 removed tail `from_beginning` (config load error);
+  replaced by `initial_read_offset`. `path_tag = ""` disables the path tag.
+- `make up` recreated only the telegraf node ("config drift: Binds");
+  containerlab 0.83 applies per-node changes without a destroy.
+- `device` for sysmon is the hostname (`Femi`); it appears in the committed
+  sample line. Femi may switch to a fixed name (e.g. `labhost`).
+- sysmon `mem_total_bytes` = routers' `platform_memory_physical`
+  (same WSL host): sysmon is the honest source for host figures.
+
+**Files changed**
+`sysmon/sysmon.sh`, `sysmon/sysmon.service`, `sysmon/logrotate.conf`,
+`sysmon/install.sh`, `telegraf/telegraf.d/sysmon.conf`,
+`docs/sysmon-schema.md` (all new), `lab/netpulse.clab.yml`, `Makefile`,
+`docs/labels.md`, `CLAUDE.md`, `docs/PROGRESS.md`
+
+**Verified?** Yes. Femi ran (sudo): install.sh 1st run 8 changes, 2nd run
+0 changes (all "ok"); `systemctl is-active sysmon` = active; `make up`;
+`logrotate -f` (sysmon.jsonl.1 created, new file started at 0). Then:
+Telegraf mount /var/log/sysmon ro; inputs `gnmi (2x) snmp tail`; 16
+`sysmon_*` series on :9273 with labels device + source only;
+`sysmon_uptime_seconds` +30.25 s over 30 s after the rotation; new file grew
+3 -> 6 lines, 0 NUL bytes, all valid JSON; Prometheus has 16 series with
+source=sysmon. Before that: `telegraf --test` in the pinned image on captured
+lines; `systemd-analyze verify` clean; `bash -n` both scripts; `make check` OK.
+Committed locally; not pushed (origin is the local Windows copy, no gh).
 
 ### 2026-12-06 13:30 +01:00: Phase 4: Prometheus, recording rules, make check, CI
 

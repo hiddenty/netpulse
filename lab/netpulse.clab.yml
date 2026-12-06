@@ -131,6 +131,9 @@ topology:
         - ../telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro
         - ../telegraf/telegraf.d:/etc/telegraf/telegraf.d:ro
         - clab-netpulse/.tls/ca/ca.pem:/etc/telegraf/certs/lab-ca.pem:ro
+        # sysmon JSONL from the lab host (sysmon.service), read by telegraf.d/sysmon.conf.
+        # Created by sysmon/install.sh, which `make up` runs first.
+        - /var/log/sysmon:/var/log/sysmon:ro
       env:
         GNMI_USERNAME: "${GNMI_USERNAME}"
         GNMI_PASSWORD: "${GNMI_PASSWORD}"
