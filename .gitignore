@@ -44,3 +44,6 @@ chaos/*.log
 # --- Python test/runtime caches -------------------------------------------------
 .pytest_cache/
 .venv/
+
+# --- make check-telegraf throwaway cert ------------------------------------------
+.cache/

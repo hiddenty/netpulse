@@ -11,6 +11,7 @@
 # promtool lists only FIRING alerts: a pending alert gives exp_alerts: [].
 # exp_annotations must match the rendered templates exactly.
 
+---
 rule_files:
   - ../rules/alerts.yml
 
@@ -40,7 +41,8 @@ tests:
               telemetry: scrape
             exp_annotations:
               summary: "Telemetry missing from telegraf (scrape)"
-              description: "No scrape telemetry from device telegraf for 2 minutes. Every other alert for this device is inhibited until it returns, because its data cannot be trusted."
+              description: "No scrape telemetry from device telegraf for 2 minutes. Every other alert for this device
+                            is inhibited until it returns, because its data cannot be trusted."
               runbook_url: docs/runbooks/TelemetryMissing.md
 
   # --- TelemetryMissing: one router's gNMI stream stops ---------------------
@@ -64,7 +66,8 @@ tests:
               telemetry: gnmi
             exp_annotations:
               summary: "Telemetry missing from srl2 (gnmi)"
-              description: "No gnmi telemetry from device srl2 for 2 minutes. Every other alert for this device is inhibited until it returns, because its data cannot be trusted."
+              description: "No gnmi telemetry from device srl2 for 2 minutes. Every other alert for this device is
+                            inhibited until it returns, because its data cannot be trusted."
               runbook_url: docs/runbooks/TelemetryMissing.md
 
   # --- BGPSessionDown -------------------------------------------------------
@@ -91,7 +94,8 @@ tests:
               peer: 10.1.12.0
             exp_annotations:
               summary: "BGP session srl2 -> 10.1.12.0 not established"
-              description: "BGP neighbour 10.1.12.0 on device srl2 has not been established for 1 minute (session_state 1; 6 = established, 1 = idle, 3 = active)."
+              description: "BGP neighbour 10.1.12.0 on device srl2 has not been established for 1 minute (session_state
+                            1; 6 = established, 1 = idle, 3 = active)."
               runbook_url: docs/runbooks/BGPSessionDown.md
 
   # --- InterfaceDown --------------------------------------------------------
@@ -120,7 +124,8 @@ tests:
               interface: ethernet-1/1
             exp_annotations:
               summary: "Interface srl1 ethernet-1/1 down"
-              description: "Interface ethernet-1/1 on device srl1 is operationally down while admin-enabled, for 1 minute."
+              description: "Interface ethernet-1/1 on device srl1 is operationally down while admin-enabled, for 1
+                            minute."
               runbook_url: docs/runbooks/InterfaceDown.md
 
   # --- BGPSessionFlapping: flap seen in session_state -----------------------
@@ -150,7 +155,8 @@ tests:
               peer: 10.1.12.1
             exp_annotations:
               summary: "BGP session srl1 -> 10.1.12.1 flapping"
-              description: "BGP neighbour 10.1.12.1 on device srl1 changed state 3 or more times in the last 15 minutes (measure: 6)."
+              description: "BGP neighbour 10.1.12.1 on device srl1 changed state 3 or more times in the last 15 minutes
+                            (measure: 6)."
               runbook_url: docs/runbooks/BGPSessionFlapping.md
 
   # --- BGPSessionFlapping: flap between scrapes, and a counter reset --------
@@ -185,7 +191,8 @@ tests:
               peer: 10.1.12.0
             exp_annotations:
               summary: "BGP session srl2 -> 10.1.12.0 flapping"
-              description: "BGP neighbour 10.1.12.0 on device srl2 changed state 3 or more times in the last 15 minutes (measure: 2)."
+              description: "BGP neighbour 10.1.12.0 on device srl2 changed state 3 or more times in the last 15 minutes
+                            (measure: 2)."
               runbook_url: docs/runbooks/BGPSessionFlapping.md
           - exp_labels:
               severity: warning
@@ -194,7 +201,8 @@ tests:
               peer: 10.1.23.0
             exp_annotations:
               summary: "BGP session srl3 -> 10.1.23.0 flapping"
-              description: "BGP neighbour 10.1.23.0 on device srl3 changed state 3 or more times in the last 15 minutes (measure: 2)."
+              description: "BGP neighbour 10.1.23.0 on device srl3 changed state 3 or more times in the last 15 minutes
+                            (measure: 2)."
               runbook_url: docs/runbooks/BGPSessionFlapping.md
 
   # --- InterfaceErrorsRising, with a counter reset --------------------------
@@ -230,7 +238,8 @@ tests:
               direction: in
             exp_annotations:
               summary: "Errors rising on srl1 ethernet-1/3 (in)"
-              description: "Interface ethernet-1/3 on device srl1 has in errors at 2.00 packets/s (threshold 1/s) for 5 minutes."
+              description: "Interface ethernet-1/3 on device srl1 has in errors at 2.00 packets/s (threshold 1/s) for 5
+                            minutes."
               runbook_url: docs/runbooks/InterfaceErrorsRising.md
           - exp_labels:
               severity: warning
@@ -239,7 +248,8 @@ tests:
               direction: in
             exp_annotations:
               summary: "Errors rising on srl2 ethernet-1/2 (in)"
-              description: "Interface ethernet-1/2 on device srl2 has in errors at 2.00 packets/s (threshold 1/s) for 5 minutes."
+              description: "Interface ethernet-1/2 on device srl2 has in errors at 2.00 packets/s (threshold 1/s) for 5
+                            minutes."
               runbook_url: docs/runbooks/InterfaceErrorsRising.md
 
   # --- InterfaceErrorsRising: a short burst is not "sustained" -------------
@@ -312,7 +322,8 @@ tests:
               device: labhost
             exp_annotations:
               summary: "Root disk on labhost full within 24h"
-              description: "At the growth rate of the last 6 hours, the root filesystem of device labhost fills within 24 hours (projected use 116.4GiB)."
+              description: "At the growth rate of the last 6 hours, the root filesystem of device labhost fills within
+                            24 hours (projected use 116.4GiB)."
               runbook_url: docs/runbooks/HostDiskFillingSoon.md
 
   # --- HostMemoryLow (1-minute samples) -------------------------------------

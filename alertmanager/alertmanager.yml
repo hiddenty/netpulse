@@ -9,6 +9,7 @@
 # telegram_configs, because this file cannot read environment variables: the
 # chat id and token would have to be committed or templated.
 
+---
 route:
   receiver: alert-receiver
   # One notification per device: a router failing several ways at once arrives

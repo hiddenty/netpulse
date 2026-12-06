@@ -9,6 +9,7 @@
 # round(..., 0.001): rate() extrapolation gives e.g. 49999.999999999996, and
 # promtool compares exactly. round() also drops the metric name, hence labels only.
 
+---
 rule_files:
   - ../rules/recording.yml
 
@@ -17,15 +18,20 @@ evaluation_interval: 15s
 tests:
   - interval: 15s
     input_series:
-      - series: 'interface_in_octets{device="srl1",interface="ethernet-1/2",source="gnmi",job="telegraf",instance="telegraf:9273"}'
+      - series: 'interface_in_octets{device="srl1",interface="ethernet-1/2",
+                 source="gnmi",job="telegraf",instance="telegraf:9273"}'
         values: '0+93750x8'
-      - series: 'interface_in_octets{device="srl1",interface="ethernet-1/2",source="snmp",job="telegraf",instance="telegraf:9273"}'
+      - series: 'interface_in_octets{device="srl1",interface="ethernet-1/2",
+                 source="snmp",job="telegraf",instance="telegraf:9273"}'
         values: '0+999999x8'
-      - series: 'interface_out_octets{device="srl1",interface="ethernet-1/2",source="gnmi",job="telegraf",instance="telegraf:9273"}'
+      - series: 'interface_out_octets{device="srl1",interface="ethernet-1/2",
+                 source="gnmi",job="telegraf",instance="telegraf:9273"}'
         values: '5000+0x8'
-      - series: 'interface_in_error_packets{device="srl1",interface="ethernet-1/2",source="gnmi",job="telegraf",instance="telegraf:9273"}'
+      - series: 'interface_in_error_packets{device="srl1",interface="ethernet-1/2",
+                 source="gnmi",job="telegraf",instance="telegraf:9273"}'
         values: '0+3x8'
-      - series: 'interface_out_error_packets{device="srl1",interface="ethernet-1/2",source="gnmi",job="telegraf",instance="telegraf:9273"}'
+      - series: 'interface_out_error_packets{device="srl1",interface="ethernet-1/2",
+                 source="gnmi",job="telegraf",instance="telegraf:9273"}'
         values: '0+0x8'
 
     promql_expr_test:

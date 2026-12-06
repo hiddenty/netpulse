@@ -1,10 +1,14 @@
-# CI: the same checks as `make check`, one step per part so a failure names
-# its component. Every tool comes from a pinned image (PROM_IMAGE, AM_IMAGE in
-# the Makefile) or the runner's python3, so local and CI checks cannot drift.
+---
+# CI: static checks only, the same make targets as `make check`. No lab
+# deployment: SR Linux needs a privileged host and minutes to boot, and every
+# check below works from the files alone. Each tool comes from a pinned image
+# (Makefile: PROM_IMAGE, AM_IMAGE, TELEGRAF_IMAGE, PY_IMAGE) or a pinned
+# package (analysis/requirements.txt), so local and CI results cannot drift.
 name: ci
 
-on:
+"on":
   push:
+  pull_request:
 
 permissions:
   contents: read
@@ -12,25 +16,34 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: promtool check config, check rules, test rules (recording + alerts)
-        run: make check-prometheus
-      - name: amtool check-config
-        run: make check-alertmanager
-      - name: Grafana dashboard lint
-        run: make check-dashboards
-      - name: alert-receiver syntax
-        run: make check-receiver
-      # analysis/: the runner's Python at the analysis image's minor version
-      # (python:3.14.x), packages from the pinned requirements file.
+
+      # The analysis image's minor version (python:3.14.x) for every Python step.
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
           cache: pip
           cache-dependency-path: analysis/requirements.txt
-      - name: analysis unit tests (pytest)
+
+      - name: yamllint
+        run: make check-yaml
+      - name: promtool check config and rules
+        run: make check-prometheus-config
+      - name: promtool test rules (recording + alerts)
+        run: make test-prometheus-rules
+      - name: amtool check-config
+        run: make check-alertmanager
+      - name: Telegraf config validation
+        run: make check-telegraf
+      - name: Grafana dashboard lint
+        run: make check-dashboards
+      - name: alert-receiver syntax
+        run: make check-receiver
+      - name: Markdown links resolve
+        run: make check-docs
+      - name: pytest for analysis/
         run: |
           pip install -r analysis/requirements.txt
           pytest analysis/tests -q

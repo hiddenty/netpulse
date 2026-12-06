@@ -1,6 +1,7 @@
 # Grafana datasource, provisioned at startup (read-only in the UI).
 # Every dashboard in grafana/dashboards/ refers to it by the fixed uid below,
 # so dashboards keep working when Grafana's database is recreated.
+---
 apiVersion: 1
 
 datasources:

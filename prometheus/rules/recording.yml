@@ -13,6 +13,7 @@
 # Window 1m = 4 scrapes at 15 s, each with a fresh 10 s gNMI sample.
 # rate() handles counter resets (router reboot) by itself.
 
+---
 groups:
   - name: interface_rates_gnmi
     interval: 15s

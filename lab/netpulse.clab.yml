@@ -12,12 +12,14 @@
 #   links      10.1.XY.0/31       XY = the two routers joined; lower router takes .0
 #   clients    192.168.{1,3}.0/24 client LANs on srl1 / srl3
 
+---
 name: netpulse
 
 mgmt:
   network: netpulse-mgmt            # Docker network name. Telegraf/Prometheus join it later.
-  ipv4-subnet: 10.80.80.0/24        # RFC 1918. Clear of docker0 (172.17/16), WSL NAT
-                                    # (172.21.112/20) and every lab prefix above.
+  # ipv4-subnet: RFC 1918. Clear of docker0 (172.17/16), WSL NAT (172.21.112/20)
+  # and every lab prefix above.
+  ipv4-subnet: 10.80.80.0/24
   ipv6-subnet: fd00:10:80:80::/64   # ULA. Pinned so it cannot collide with clab's default network.
   # Node mgmt-ipv6 addresses are pinned too (::11 mirrors .11; these are hex digits,
   # chosen to be readable). Unpinned, IPv6 follows container creation order, while
@@ -66,7 +68,8 @@ topology:
       mgmt-ipv6: fd00:10:80:80::11
       startup-config: configs/srl1.cli
       exec:
-        - sr_cli -ec "set / system snmp access-group SNMPv2-RO-Community community-entry RO-Community community ${SNMP_COMMUNITY}"
+        - sr_cli -ec "set / system snmp access-group SNMPv2-RO-Community community-entry RO-Community community
+          ${SNMP_COMMUNITY}"
         - sr_cli "save startup"
     srl2:
       kind: nokia_srlinux
@@ -74,7 +77,8 @@ topology:
       mgmt-ipv6: fd00:10:80:80::12
       startup-config: configs/srl2.cli
       exec:
-        - sr_cli -ec "set / system snmp access-group SNMPv2-RO-Community community-entry RO-Community community ${SNMP_COMMUNITY}"
+        - sr_cli -ec "set / system snmp access-group SNMPv2-RO-Community community-entry RO-Community community
+          ${SNMP_COMMUNITY}"
         - sr_cli "save startup"
     srl3:
       kind: nokia_srlinux
@@ -82,7 +86,8 @@ topology:
       mgmt-ipv6: fd00:10:80:80::13
       startup-config: configs/srl3.cli
       exec:
-        - sr_cli -ec "set / system snmp access-group SNMPv2-RO-Community community-entry RO-Community community ${SNMP_COMMUNITY}"
+        - sr_cli -ec "set / system snmp access-group SNMPv2-RO-Community community-entry RO-Community community
+          ${SNMP_COMMUNITY}"
         - sr_cli "save startup"
 
     # Clients keep their default route on eth0 (mgmt). Only lab prefixes go via eth1.
@@ -166,7 +171,8 @@ topology:
         - ../prometheus:/etc/prometheus:ro
         - ../data/prometheus:/prometheus
       # Arguments to the image's entrypoint (/bin/prometheus).
-      cmd: --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=15d --storage.tsdb.retention.size=2GB
+      cmd: --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
+           --storage.tsdb.retention.time=15d --storage.tsdb.retention.size=2GB
 
     # Grafana: datasource and dashboards provisioned from grafana/ (JSON in git
     # is the source of truth; UI edits cannot be saved). UI: http://10.80.80.51:3000

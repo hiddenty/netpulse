@@ -1,0 +1,17 @@
+---
+# yamllint config (make check-yaml, CI). Extends the default rule set.
+extends: default
+
+ignore: |
+  lab/clab-netpulse/
+  data/
+  .venv/
+
+rules:
+  # 120, not 80: PromQL expressions and alert descriptions read better whole;
+  # longer lines are folded (YAML line folding, the parsed value is unchanged).
+  line-length:
+    max: 120
+  # GitHub Actions needs the bare key `on:`, which YAML 1.1 reads as a boolean.
+  truthy:
+    check-keys: false

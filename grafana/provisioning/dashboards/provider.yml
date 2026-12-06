@@ -1,6 +1,7 @@
 # Dashboard provider: loads every JSON file in grafana/dashboards/ (mounted
 # read-only at /var/lib/grafana/dashboards). The files in git are the source
 # of truth: edit the JSON, not the UI.
+---
 apiVersion: 1
 
 providers:

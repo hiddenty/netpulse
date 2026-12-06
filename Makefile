@@ -19,6 +19,16 @@ PROM_TESTS := $(patsubst prometheus/%,/etc/prometheus/%,$(wildcard prometheus/te
 # Same tag as the alertmanager node in $(TOPO): change both together.
 AM_IMAGE   := prom/alertmanager:v0.33.0
 AMTOOL     := docker run --rm --entrypoint amtool -v $(CURDIR)/alertmanager:/etc/alertmanager:ro $(AM_IMAGE)
+
+# Same tag as the telegraf node in $(TOPO): change both together.
+TELEGRAF_IMAGE := telegraf:1.40.4
+# Throwaway CA cert for check-telegraf (gitignored, reused between runs).
+CHECK_CA := .cache/check-telegraf-ca.pem
+
+# yamllint, pinned, in the same pinned Python base as the receiver and analysis
+# images (no third-party lint image). Config: .yamllint.
+YAMLLINT_VERSION := 1.38.0
+PY_IMAGE := python:3.14.2-slim-trixie
 # Built locally from alertmanager/receiver/; same tag as the alert-receiver node.
 # Bump the version when receiver.py changes: containerlab recreates a node
 # when its image name changes, not when a tag is rebuilt.
@@ -38,7 +48,8 @@ ANALYSIS := docker run --rm --network host -u $$(id -u):$$(id -g) -e PROM_URL=$(
 # if a file with the same name ever appears in the repo.
 .PHONY: up down clean status check check-prometheus check-alertmanager check-dashboards \
         check-receiver check-grafana install-sysmon build-receiver \
-        build-analysis report test-analysis
+        build-analysis report test-analysis check-yaml check-telegraf check-docs \
+        check-prometheus-config test-prometheus-rules screenshots
 
 # Load .env into the environment, check it, then deploy.
 # `set -a` marks every variable the sourced file defines for export, so
@@ -122,13 +133,48 @@ status:
 # pinned image: no local install, and CI (.github/workflows/ci.yml) runs this
 # same target, so local and CI checks cannot drift apart.
 # Each part is its own target so CI shows them as separate steps.
-check: check-prometheus check-alertmanager check-dashboards check-receiver test-analysis
+check: check-yaml check-prometheus check-alertmanager check-telegraf check-dashboards        check-receiver check-docs test-analysis
 
-# promtool: config (also loads the rule files), rules, and rule unit tests
-# (prometheus/tests/*.yml: recording rules and alerts).
-check-prometheus:
+check-yaml:
+	docker run --rm -v $(CURDIR):/work -w /work $(PY_IMAGE) sh -c 	  'pip install -q --root-user-action=ignore --disable-pip-version-check yamllint==$(YAMLLINT_VERSION) 	   && yamllint --strict .'
+
+# `telegraf config check`: parses every file and initialises every plugin
+# without connecting to anything. The gNMI inputs load their TLS CA at
+# parse time, so a throwaway self-signed cert stands in for the lab CA
+# (lab/clab-netpulse/ is not in git). Credentials are dummies: only the
+# syntax and plugin options are checked.
+$(CHECK_CA):
+	@mkdir -p $(dir $@)
+	openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 	  -subj /CN=netpulse-config-check -keyout $(dir $@)check-telegraf-key.pem -out $@ 2>/dev/null
+	chmod 644 $@
+
+check-telegraf: $(CHECK_CA)
+	docker run --rm -e GNMI_USERNAME=check -e GNMI_PASSWORD=check -e SNMP_COMMUNITY=check-community 	  -v $(CURDIR)/telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro 	  -v $(CURDIR)/telegraf/telegraf.d:/etc/telegraf/telegraf.d:ro 	  -v $(CURDIR)/$(CHECK_CA):/etc/telegraf/certs/lab-ca.pem:ro 	  $(TELEGRAF_IMAGE) telegraf config check 	  --config /etc/telegraf/telegraf.conf --config-directory /etc/telegraf/telegraf.d
+
+# Regenerate docs/img/ from the running lab's Grafana (headless Chromium in the
+# pinned Playwright image; Pillow for the GIF). Needs the lab up and .env.
+PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright/python:v1.65.3-noble
+screenshots:
+	@set -a; . ./.env; set +a; \
+	docker run --rm --network host -u $$(id -u):$$(id -g) -e HOME=/tmp \
+	  -e GRAFANA_ADMIN_USER -e GRAFANA_ADMIN_PASSWORD -v $(CURDIR):/work -w /work $(PLAYWRIGHT_IMAGE) \
+	  sh -c 'pip install -q --user --break-system-packages --disable-pip-version-check \
+	    playwright==1.65.3 pillow==13.0.0 && python3 scripts/screenshots.py'
+
+# Every relative link and image in the Markdown files points at a file in the repo.
+check-docs:
+	python3 scripts/check_links.py
+
+# promtool: config (also loads the rule files) and rules; then the rule unit
+# tests (prometheus/tests/*.yml: recording rules and alerts). Two targets so
+# CI shows them as two steps; check-prometheus runs both.
+check-prometheus: check-prometheus-config test-prometheus-rules
+
+check-prometheus-config:
 	$(PROMTOOL) check config /etc/prometheus/prometheus.yml
 	$(PROMTOOL) check rules $(PROM_RULES)
+
+test-prometheus-rules:
 	$(PROMTOOL) test rules $(PROM_TESTS)
 
 # amtool from the pinned Alertmanager image: routes, receivers, inhibit rules.

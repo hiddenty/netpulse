@@ -2,8 +2,10 @@
 # (10.80.80.41:9090). Validate with `make check` (promtool in the pinned image).
 # Reload after editing (no restart): docker kill -s HUP clab-netpulse-prometheus
 
+---
 global:
-  # 15s is longer than the 10 s gNMI sample interval, so each scrape normally carries a fresh gNMI value and rate(...[1m]) gets 4 points.
+  # 15s is longer than the 10 s gNMI sample interval, so each scrape normally carries a fresh gNMI value and
+  # rate(...[1m]) gets 4 points.
   scrape_interval: 15s
   scrape_timeout: 10s
   evaluation_interval: 15s

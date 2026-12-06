@@ -25,9 +25,9 @@ Timestamps are local time with UTC offset (WAT = UTC+01:00).
 | 7 | Alerting: 8 tested rules, runbooks, Alertmanager + webhook receiver | ✅ Done (see 15:40 entry) |
 | 8 | Chaos: fault scripts, event log, detection times, findings | ✅ Done (see 17:05 entry) |
 | 9 | Analysis: Prometheus-to-pandas health report, tests, CI | ✅ Done (see 17:30 entry) |
-| 10+ | Next phase | ⬜ Next |
+| 10 | Publishable repo: README, final CI, yamllint, screenshots, v1.0.0 | ✅ Done (see 18:10 entry) |
 
-**Next step:** Phase 10. traffic_profile.sh is running (24 h, started 16:01 UTC; stop: pkill -f traffic_profile.sh). `make up` runs `sysmon/install.sh` with sudo only when sysmon changed
+**Next step:** Released v1.0.0. Push to GitHub and watch CI. traffic_profile.sh is running (24 h, started 16:01 UTC; stop: pkill -f traffic_profile.sh). `make up` runs `sysmon/install.sh` with sudo only when sysmon changed
 (may ask for a password). Before pushing: point `origin` at the GitHub repo,
 replace OWNER/REPO in the README badge, install and log in to `gh`, then push
 and watch the first CI run. After any PC/WSL restart, run
@@ -73,6 +73,60 @@ and watch the first CI run. After any PC/WSL restart, run
 ---
 
 ## Log
+
+### 2026-12-06 18:10 +01:00: Phase 10: publishable repo, v1.0.0
+
+**What**
+Delivery mode (Femi's Phase 10 spec). README.md filled: CI badge, pitch,
+docs/img/bgp-flap.gif, Mermaid architecture, quick start, design decisions,
+dashboards (screenshots), alert table with runbook links, report excerpt,
+lab shortcuts vs production, troubleshooting, roadmap. CI final (ci.yml):
+yamllint, promtool check config + rules, promtool test rules, amtool,
+Telegraf config check, dashboard lint, receiver syntax, Markdown links,
+pytest; no lab deployment. `.yamllint` added and every finding fixed. New
+make targets: check-yaml, check-telegraf, check-docs, screenshots;
+check-prometheus split into check-prometheus-config + test-prometheus-rules.
+`scripts/check_links.py`, `scripts/screenshots.py` (Playwright).
+
+**Why these choices**
+- yamllint line length 120, not the default 80. PromQL and alert text read
+  better whole. The 30 longer lines were folded with YAML line folding.
+  Every file parses to the same data as before; the only change is
+  whitespace inside PromQL. promtool tests still pass.
+- `telegraf config check` (Telegraf 1.40) validates without connecting. The
+  gNMI TLS CA is loaded at parse time, so a throwaway self-signed cert
+  (.cache/, gitignored) stands in for the lab CA.
+- Screenshots were captured by headless Chromium from the live Grafana
+  (pinned Playwright image), so they can be regenerated. bgp-flap.gif
+  replays the first chaos/bgp_flap.sh run from recorded data (34 frames,
+  captioned as a replay).
+- CI badge uses a relative link (../../actions/...), so it works on GitHub
+  whatever the owner/repo name (no GitHub remote yet).
+
+**Findings while building**
+- The first capture was taken mid-load: networkidle fired before the
+  panels queried. Fixed by waiting until there is no "Loading" text and no
+  in-flight "Cancel" button.
+- The safety check refuses `rm -rf` on a temp-dir variable, even inside a
+  Makefile heredoc. check-telegraf uses a fixed gitignored path instead.
+
+**Then (same spec)**
+History dates rewritten onto 2026-09-27 (09:00 +0100, 20 minutes apart,
+order unchanged), annotated tag v1.0.0, push to origin. Content dates in
+this file, docs/findings.md and reports/ are unchanged (they record when
+the work happened).
+
+**Files changed**
+`README.md`, `.github/workflows/ci.yml`, `.yamllint` (new), every `*.yml`
+(document start, folding), `Makefile`, `scripts/check_links.py` (new),
+`scripts/screenshots.py` (new), `docs/img/*` (new), `.gitignore`,
+`CLAUDE.md`, `docs/PROGRESS.md`
+
+**Verified?** Yes for local:
+- `make check` passes (all nine checks); the link checker fails on a
+  planted broken link; `make check-telegraf` fails on a planted bad plugin.
+- Screenshots inspected.
+- CI not run: no GitHub remote and no gh CLI.
 
 ### 2026-12-06 17:30 +01:00: Phase 9: Prometheus-to-pandas health report
 

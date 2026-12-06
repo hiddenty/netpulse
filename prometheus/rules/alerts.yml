@@ -12,6 +12,7 @@
 # - Only source="gnmi" for router state and counters (docs/telemetry-map.md:
 #   gNMI is the primary source; SNMP counters lag up to ~20 s).
 
+---
 groups:
   - name: netpulse_alerts
     rules:
@@ -37,7 +38,8 @@ groups:
           severity: critical
         annotations:
           summary: "Telemetry missing from {{ $labels.device }} ({{ $labels.telemetry }})"
-          description: "No {{ $labels.telemetry }} telemetry from device {{ $labels.device }} for 2 minutes. Every other alert for this device is inhibited until it returns, because its data cannot be trusted."
+          description: "No {{ $labels.telemetry }} telemetry from device {{ $labels.device }} for 2 minutes. Every
+                        other alert for this device is inhibited until it returns, because its data cannot be trusted."
           runbook_url: docs/runbooks/TelemetryMissing.md
 
       # session_state values: processors.enum in telegraf.conf (6 = established,
@@ -49,7 +51,8 @@ groups:
           severity: critical
         annotations:
           summary: "BGP session {{ $labels.device }} -> {{ $labels.peer }} not established"
-          description: "BGP neighbour {{ $labels.peer }} on device {{ $labels.device }} has not been established for 1 minute (session_state {{ $value }}; 6 = established, 1 = idle, 3 = active)."
+          description: "BGP neighbour {{ $labels.peer }} on device {{ $labels.device }} has not been established for 1
+                        minute (session_state {{ $value }}; 6 = established, 1 = idle, 3 = active)."
           runbook_url: docs/runbooks/BGPSessionDown.md
 
       # admin up (1) + oper down (0). Admin-disabled ports are intentional and
@@ -64,7 +67,8 @@ groups:
           severity: critical
         annotations:
           summary: "Interface {{ $labels.device }} {{ $labels.interface }} down"
-          description: "Interface {{ $labels.interface }} on device {{ $labels.device }} is operationally down while admin-enabled, for 1 minute."
+          description: "Interface {{ $labels.interface }} on device {{ $labels.device }} is operationally down while
+                        admin-enabled, for 1 minute."
           runbook_url: docs/runbooks/InterfaceDown.md
 
       # "3+ state changes in 15 m", counting only changes INTO or OUT OF
@@ -88,7 +92,8 @@ groups:
           severity: warning
         annotations:
           summary: "BGP session {{ $labels.device }} -> {{ $labels.peer }} flapping"
-          description: "BGP neighbour {{ $labels.peer }} on device {{ $labels.device }} changed state 3 or more times in the last 15 minutes (measure: {{ $value | printf \"%.0f\" }})."
+          description: "BGP neighbour {{ $labels.peer }} on device {{ $labels.device }} changed state 3 or more times
+                        in the last 15 minutes (measure: {{ $value | printf \"%.0f\" }})."
           runbook_url: docs/runbooks/BGPSessionFlapping.md
 
       # Threshold 1 error packet/s sustained 5 m. The lab baseline is 0 (the
@@ -102,15 +107,18 @@ groups:
       # continue (+1 m), so `for: 5m` means ~5 minutes of sustained errors.
       - alert: InterfaceErrorsRising
         expr: |
-          label_replace(sum by (device, interface) (rate(interface_in_error_packets{source="gnmi"}[1m])) > 1, "direction", "in", "", "")
+          label_replace(sum by (device, interface) (rate(interface_in_error_packets{source="gnmi"}[1m])) > 1,
+            "direction", "in", "", "")
           or
-          label_replace(sum by (device, interface) (rate(interface_out_error_packets{source="gnmi"}[1m])) > 1, "direction", "out", "", "")
+          label_replace(sum by (device, interface) (rate(interface_out_error_packets{source="gnmi"}[1m])) > 1,
+            "direction", "out", "", "")
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: "Errors rising on {{ $labels.device }} {{ $labels.interface }} ({{ $labels.direction }})"
-          description: "Interface {{ $labels.interface }} on device {{ $labels.device }} has {{ $labels.direction }} errors at {{ $value | printf \"%.2f\" }} packets/s (threshold 1/s) for 5 minutes."
+          description: "Interface {{ $labels.interface }} on device {{ $labels.device }} has {{ $labels.direction }}
+                        errors at {{ $value | printf \"%.2f\" }} packets/s (threshold 1/s) for 5 minutes."
           runbook_url: docs/runbooks/InterfaceErrorsRising.md
 
       # LAB LIMITATION: in containerlab SR Linux reports the shared WSL host CPU,
@@ -122,7 +130,8 @@ groups:
           severity: warning
         annotations:
           summary: "CPU high on {{ $labels.device }}"
-          description: "Device {{ $labels.device }} 5-minute average CPU is {{ $value | printf \"%.0f\" }}% (threshold 80%) for 10 minutes."
+          description: "Device {{ $labels.device }} 5-minute average CPU is {{ $value | printf \"%.0f\" }}% (threshold
+                        80%) for 10 minutes."
           runbook_url: docs/runbooks/RouterCPUHigh.md
 
       # Linear fit over the last 6 h, projected 24 h ahead. 6 h smooths short
@@ -136,7 +145,8 @@ groups:
           severity: warning
         annotations:
           summary: "Root disk on {{ $labels.device }} full within 24h"
-          description: "At the growth rate of the last 6 hours, the root filesystem of device {{ $labels.device }} fills within 24 hours (projected use {{ $value | humanize1024 }}B)."
+          description: "At the growth rate of the last 6 hours, the root filesystem of device {{ $labels.device }}
+                        fills within 24 hours (projected use {{ $value | humanize1024 }}B)."
           runbook_url: docs/runbooks/HostDiskFillingSoon.md
 
       # MemAvailable, not MemFree: page cache is reclaimable.
@@ -149,5 +159,6 @@ groups:
           severity: warning
         annotations:
           summary: "Memory low on {{ $labels.device }}"
-          description: "Device {{ $labels.device }} has {{ $value | humanizePercentage }} of memory available (threshold 10%) for 5 minutes."
+          description: "Device {{ $labels.device }} has {{ $value | humanizePercentage }} of memory available
+                        (threshold 10%) for 5 minutes."
           runbook_url: docs/runbooks/HostMemoryLow.md
