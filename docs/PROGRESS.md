@@ -16,13 +16,32 @@ Timestamps are local time with UTC offset (WAT = UTC+01:00).
 | Phase | Scope | State |
 |-------|-------|-------|
 | 0 | Scaffolding: folders, .gitignore, .env.example, README, Makefile, LICENSE | ✅ Done (committed `1efc8da`) |
-| 1 | Containerlab lab: SR Linux topology and startup configs | ✅ Done (IPv6 pin awaiting live check; not yet committed) |
-| 2+ | Telegraf, Prometheus, Alertmanager, Grafana, sysmon, chaos, analysis | ⬜ Not started |
+| 1 | Containerlab lab: SR Linux topology and startup configs | ✅ Done (committed `9a336e5`; IPv6 pin live check still pending) |
+| 2 | gNMI/SNMP hands-on lessons → `docs/telemetry-map.md`, then Telegraf | 🔧 Lessons 1-8 done, `telemetry-map.md` done; Telegraf next |
+| 3+ | Prometheus, Alertmanager, Grafana, sysmon, chaos, analysis | ⬜ Not started |
 
-**Next step:** Femi runs `make clean && make up`, checks the pinned IPv6
-addresses and cert SANs, then commits Phase 1 from WSL. Then Phase 2: Telegraf.
+**Next step:** Telegraf (steps 10-12; plan in the 09:55 entry), built from
+`docs/telemetry-map.md`. Decide first: MTU fix for client links (awaiting
+go) and per-process collection. After any
+PC/WSL restart, run `make down && make up` before using the lab (00:37 entry).
 
 **Open items**
+- Lab limitation (confirmed 2026-12-05 23:50; memory confirmed 2026-12-06
+  ~10:10): `platform control cpu` and `memory` on SR Linux in containerlab
+  report the shared WSL host kernel, not the router (memory `physical` =
+  host MemTotal on srl1-3). srl1/2/3 rose together from ~13% to
+  60-63% when the host alone was loaded. Label it "host CPU as seen by SR
+  Linux". Production alternative: hardware or VM-based nodes (vrnetlab, SR
+  Linux VM image). Per-process data IS per router.
+- MTU mismatch on client links (found 2026-12-05 ~20:30 during gNMI lessons).
+  Client eth1 MTU 9500 (containerlab veth default), SR Linux port MTU 9232,
+  subinterface ip-mtu 1500. Full-size TCP segments (~9.5 kB) exceed the port
+  MTU, so they are dropped as `in-error-packets` on srl1 e1-3 before ICMP
+  "frag needed" can be sent: a PMTUD black hole. iperf3 connects but moves
+  0 bytes. Workaround: `iperf3 -M 1400`. Proposed fix: `mtu: 1500` on the two
+  client links in the topology (awaiting go).
+- SR Linux container dataplane tops out around 50-100 Mbit/s here: 50M is
+  clean, 100M has heavy retransmits. Use `-b 50M` for tests.
 - Stale repo copy at `/mnt/c/Users/dell/Documents/projectNetpulse`. Work only
   in `~/projectNetpulse`; Femi decides whether to delete the old copy.
 - Client image `wbitt/network-multitool:3.24.4-extra` is 451 MB. The base
@@ -32,10 +51,293 @@ addresses and cert SANs, then commits Phase 1 from WSL. Then Phase 2: Telegraf.
   or a first entry (Claude does not write in that folder).
 - CLAUDE.md shows rich-text paste artifacts (`\#`, `&#x20;`, doubled blank
   lines). On GitHub the `\#` lines render as plain text, not headings.
+- Lab data plane does not survive a PC/WSL restart (found 2026-12-06 00:20).
+  Docker restarts the containers, but containerlab is not run, so the
+  inter-node veth links stay down (ports oper-down, BGP stuck in active).
+  Mgmt network and SNMP do survive. Workaround: `make down && make up`.
+  Candidate improvement: a README "after a reboot" note (awaiting go).
+- containerlab's deploy log prints each `exec` command in full at INFO level,
+  so the SNMP community from `.env` appears in plain text in the `make up`
+  output. Do not paste that output anywhere public. Lab-acceptable; production
+  alternative: SNMPv3 with credentials from a secrets manager, not CLI args.
 
 ---
 
 ## Log
+
+### 2026-12-06 11:50 +01:00: Phase 2: lesson 8, explore.sh and telemetry-map.md (delivery mode)
+
+**What**
+Femi switched to delivery mode (no teaching, no waiting between steps).
+Lesson 8 (SNMP MIBs for BGP/CPU) finished by script. Wrote
+`scripts/explore.sh` (read-only gNMI + SNMP exploration, target as argument,
+creds from `.env`) and ran it on srl1, srl2, srl3. Wrote
+`docs/telemetry-map.md` from the results. Added `GNMI_USERNAME` /
+`GNMI_PASSWORD` to `.env.example` (placeholders) and `.env` (lab defaults).
+
+**Why**
+The map is the contract for Telegraf (steps 10-11). The script makes the
+exploration repeatable after a lab rebuild or SR Linux upgrade. gNMI creds
+moved to `.env` per the credentials rule (they were only shell exports).
+
+**Findings**
+- gNMI 0.10.0; 384 models (324 Nokia native, 60 OpenConfig); encodings
+  JSON_IETF, PROTO, ASCII + Nokia numeric extensions.
+- `in-octets` (gNMI) = `ifHCInOctets` (SNMP) on ethernet-1/1 of all three
+  routers (idle). ifIndex identical on srl1-3.
+- Standard BGP4-MIB and the whole HOST-RESOURCES-MIB subtree return No Such
+  Object, although an hrStorageTable mapping ships on the box. BGP over SNMP
+  is only Nokia TIMETRA-BGP-MIB: `tBgpPeerNgConnState` (.59, 6 = established)
+  and `tBgpPeerNgOperStatus` (.42, BgpOperState 2 = inService). Both enums
+  checked in the on-box `MIBs.zip`.
+- CPU over SNMP: TIMETRA-SYSTEM `sgiCpuUsage` = gNMI `cpu[index=all]/total/
+  instant` (read from on-box `timetra_system.py`). Memory: `sgiMemoryUsed`/
+  `Available` are bytes in Gauge32, clamped at 4294967295 (seen: used =
+  4294967295 while gNMI `reserved` = 6.4 GB); use the KiB scalars .9/.10.
+  `free` = host MemAvailable.
+- IF-MIB has no 64-bit error/discard counters, so errors and discards are
+  gNMI-only in the map.
+- Deviation from the brief: SNMP poll interval is 30 s, not 10 s, because
+  the agent refreshes counters every ~20 s (09:55 entry). gNMI counters are
+  sample 10 s as asked.
+- Saving a file through `\\wsl.localhost` drops the Unix exec bit; re-ran
+  `chmod +x` (git mode is set at commit).
+
+**Files changed**
+`scripts/explore.sh` (new), `docs/telemetry-map.md` (new), `.env.example`,
+`docs/PROGRESS.md`. `.env` (gitignored, not committed).
+
+**Verified?** Yes. `bash -n` OK, 0 CR bytes; `explore.sh` exit 0 on srl1,
+srl2, srl3; every path/OID in the map returned data on srl1 (on_change
+oper-state subscription included). shellcheck not installed. Committed:
+`docs: telemetry map from gNMI and SNMP exploration` (lab topology fix
+`lab/netpulse.clab.yml` left uncommitted on purpose).
+
+### 2026-12-06 09:55 +01:00: Phase 2 lessons: step 7 (SNMP ifXTable vs gNMI) done
+
+**What**
+Interactive lesson against the running lab (deployed 00:35). Compared the
+same interface counter over SNMP (32- and 64-bit) and gNMI, then measured how
+fresh each one is under iperf3 load. No project files written except this log.
+Plan agreed to finish Phase 2: 8 lesson (SNMP MIBs for BGP/CPU),
+9 `docs/telemetry-map.md`, 10 Telegraf gNMI input + Prometheus output
+(pinned container on `netpulse-mgmt`), 11 Telegraf SNMP input, 12 wrap-up
+(validation, CLAUDE.md phase line, commit). Decide before step 10: MTU fix,
+per-process collection.
+
+**Findings (inputs for telemetry-map.md and the Telegraf step)**
+- ifIndex is encoded, not sequential: ethernet-1/N ports = 32768 + 2(N-1)
+  (58 ports on ixr-d2l), subinterfaces ethernet-1/N.0 = 65536 + 2(N-1),
+  mgmt0/system0 and their .0 subinterfaces have bit 30 set (1073807616...).
+  srl1 and srl2 give identical indexes, so they are derived from the name,
+  not assignment order (stability across a reboot is implied but not tested
+  directly). Rule anyway: `ifName` is the Prometheus label; ifIndex only joins
+  SNMP rows. RFC 2863 guarantees ifIndex only until the agent re-initialises.
+- SNMP lists every port (58 physical + subinterfaces + mgmt/system = 65 rows
+  per router) though only 3 are cabled. gNMI can subscribe to exactly
+  ethernet-1/{1,2,3}; SNMP needs specific indexes or a walk plus filter.
+- `ifInOctets` (Counter32) = `ifHCInOctets` (Counter64) = gNMI `in-octets`
+  (12828) right after deploy. Counter32 wraps at 2^32 bytes: ~11.5 min at
+  50 Mbit/s, ~34 s at 1G, ~3.4 s at 10G. Use `ifHC*` only (needs v2c+).
+- **SR Linux SNMP agent refreshes interface counters every ~20 s** (measured
+  on 26.7.2, 1 s polling, 70 s of 50 Mbit/s: changes at 09:47:54, 09:48:15,
+  :35, :55; each step ~131 MB = 50 Mbit/s + ~5% overhead). gNMI refreshes the
+  same counter every 5 s. During Femi's 15 s poll window SNMP never changed.
+  At 09:46:58 SNMP said 164.4 M while gNMI said 226.0 M: same counter, two
+  refresh times.
+- Implications: SNMP collection interval >= 20 s here (30-60 s typical);
+  faster polling adds repeated values and makes `rate()` sawtooth (0, then
+  double). `rate()` windows should span >= 2 refreshes. Telegraf stamps SNMP
+  values with poll time, so a value can be up to ~20 s older than its stamp;
+  gNMI notifications carry a router timestamp (ns since epoch; for a Get it is
+  the response time, for a sample subscription the sample time).
+- JSON_IETF Get again returned `out-octets` as a string ("722741461").
+- On-box SNMP MIBs (`/opt/srlinux/snmp/snmp_files_config.yaml`): SNMPv2-MIB,
+  IF-MIB, HOST-RESOURCES-MIB, LLDP-MIB, EtherLike-MIB, IEEE8023-LAG-MIB,
+  IP-MIB, and Nokia TIMETRA-BGP/CHASSIS/SYSTEM/VRTR (no standard BGP4-MIB).
+  Nokia MIB files ship on the box as `/opt/srlinux/snmp/MIBs.zip`. Input for step 8.
+
+**Files changed**
+`docs/PROGRESS.md`
+
+**Verified?** n/a (lessons). Results above are from live commands.
+
+### 2026-12-06 00:37 +01:00: Fix: lab links down after WSL restart; save-startup fix confirmed live
+
+**What**
+Ran `make down && make up` (approved by Femi). No files changed apart from this log.
+
+**Why (root cause)**
+After a WSL restart (Femi ran `wsl --shutdown`), SNMP answered but the data
+plane was dead: srl1 ethernet-1/1-3 admin enable / oper down, both eBGP peers
+`active`, client1 → client2 ping 100% loss. Docker's `unless-stopped` policy
+brings the containers back, but the point-to-point veth links are built and
+plugged in by containerlab at deploy time; Docker knows nothing about them, so
+nothing rebuilt them. The mgmt network is a Docker network, so it survived.
+Femi's earlier "all SNMP timeouts" right after `wsl` were most likely SR Linux
+still booting (`-r0 -t2` = one 2 s try); 4 min after boot all three answered.
+The single `.11` timeout in his first run was a separate pasted command using
+`-c public`: correctly refused (silent drop).
+
+**Files changed**
+`docs/PROGRESS.md`
+
+**Verified?** Yes. After the WSL restart and before redeploy: `.env`
+community answered on srl1-3, `public` timed out on all three, so the 00:10
+save-startup fix holds across a reboot (that pending live check is closed).
+After redeploy: all six eBGP sessions established with routes exchanged
+(srl1 3/1/4 and 3/2/3); client1 → 192.168.3.10 ping 0% loss; SNMP sysName
+srl1/srl2/srl3 with the `.env` community, `public` times out. Not committed.
+
+### 2026-12-06 00:10 +01:00: Fix: SNMP community reverted to factory after reboot
+
+**What**
+`lab/netpulse.clab.yml`: second `exec` per router, `sr_cli "save startup"`,
+after the community `set`. Comment above the nodes explains why.
+
+**Why (root cause)**
+Lesson 7a `snmpbulkwalk` timed out. Diagnosis: ping OK; SNMP oper-state up;
+srl1 `snmp-in-pkts` 6 = `snmp-in-bad-community-names` 6 (1 try + 5 net-snmp
+retries, all rejected); `snmpget -c public` answered `srl1`. `docker inspect`:
+started 23:41, restart policy `unless-stopped`. After the WSL/PC reboot, Docker
+restarted the containers itself, containerlab did not run, so the exec did not
+run; its change was running-config only, so SR Linux booted from saved config
+with the factory community. SNMPv2c agents drop bad-community requests
+silently: from the client, wrong community = unreachable. Diagnose from the
+agent's counters.
+Chosen over `restart-policy: "no"` (lab stays down after every reboot until
+`make up`). Saving makes the reboot path match the deploy path; the exec still
+rewrites the value on every deploy, so rotation is unchanged. The saved
+(encrypted) value is in gitignored `lab/clab-netpulse/`.
+Correction to the 20:45 entry: containers do NOT stay stopped after a reboot;
+Docker restarts them. After a reboot only the `GNMIC_*` exports are needed
+(once this fix is deployed).
+
+**Files changed**
+`lab/netpulse.clab.yml`, `docs/PROGRESS.md`
+
+**Verified?** Partly. YAML parses (each srl has 2 exec entries); the only
+dollar signs are the 3 `set` lines; 0 CR bytes. `sr_cli "save file /tmp/..."`
+works on srl1 26.7.2 (temp file removed). Live check pending: needs
+`make down && make up` (Femi), then a WSL restart test. Not committed.
+
+### 2026-12-05 23:58 +01:00: Phase 2 lessons: step 6 (CPU and process paths) done
+
+**What**
+Interactive lesson against the running lab (restarted ~23:41). Explored CPU
+with `tree flat` (schema, no keys) then `info flat` (instances with keys and
+values). Ran two controlled load tests. No project files written except this log.
+
+**Findings (inputs for telemetry-map.md and the Telegraf step)**
+- Path: `/platform/control[slot=A]/cpu[index=all]/total/instant`. Indexes:
+  `all` + `0..3` (4 cores = WSL `nproc`). `all` is the **mean** of the cores
+  (15+16+12+9)/4 = 13, so 0-100 (Grafana `percent (0-100)`). Integer percent.
+- Breakdown leaves mirror `/proc/stat`: user, system, nice, idle, iowait,
+  hardware-interrupt, software-interrupt; each has instant, average-1/5/15.
+  Plan: collect `total/instant` at 10-15 s; average in PromQL
+  (`avg_over_time`). On-box averages are redundant once stored.
+- `average-15` was absent ~11 min after boot and average-1 = average-5.
+  Likely needs 15 min of history (not confirmed: recheck later). Lesson: a
+  leaf can be absent, not zero, after reboot; absent series never trigger
+  `cpu > X` alerts.
+- CPU is a **gauge** (use value / `avg_over_time`), unlike interface
+  counters (`rate`). Cgroup `cpuacct-statistics` exposes CPU as a counter.
+- Host-CPU test: two `yes` loops on the WSL host → srl1/2/3 all read 61/60/63
+  (from ~13). Platform CPU = host CPU (see open item).
+- Per process: `/platform/control[slot=A]/process[pid=*]` with `name`,
+  `start-time` (string), `cpu-utilization`, `memory-usage` (bytes),
+  `memory-utilization` (integer %, 0 for small processes; prefer bytes).
+  Key is the PID (unstable: new series on restart) and names repeat (two
+  `sudo`). Aggregate by name and drop the PID label (in Telegraf, before export).
+- `yes` started inside srl1: 24% on srl1, absent on srl2. So the process table
+  is per router, and `cpu-utilization` is a **percent of the whole box**: one
+  pegged single-threaded process shows only 100/cores = 25%. A per-process
+  "> 80%" alert would never fire on a hung single-threaded daemon; threshold
+  near 100/cores, or multiply by core count in PromQL.
+- Top srl1 users at idle: `sr_xdp_lc` (software dataplane, 3%, 726 MiB),
+  `sr_oc_mgmt_server` (OpenConfig translation, 284 MiB), `sr_device_mgr`,
+  `sr_mgmt_server` + `sr_grpc_server` (serve gNMI), `sr_bgp_mgr`. About
+  2.5 GiB for the top 12 per router. Proposed short list to collect:
+  sr_xdp_lc, sr_bgp_mgr, sr_mgmt_server, sr_grpc_server, sr_linux_mgr,
+  sr_oc_mgmt_server. gNMI cannot filter by name (key is PID), so filter in
+  Telegraf or skip per-process data (decide in the Telegraf step).
+
+**Files changed**
+`docs/PROGRESS.md`
+
+**Verified?** n/a (lessons). Results above are from live commands.
+
+### 2026-12-05 20:45 +01:00: Phase 2 (interactive gNMI/SNMP lessons): steps 1-5 done, paused before step 6
+
+**What**
+Interactive session, one command at a time, against the running lab. No
+project files written except this log. Plan (Femi's 8 steps): 1 install tools,
+2 capabilities, 3 get, 4 sample subscribe + iperf3, 5 on_change BGP,
+6 CPU path, 7 SNMP ifXTable vs gNMI, 8 on-box SNMP MIBs for BGP/CPU, then
+write `docs/telemetry-map.md` (interface counters by BOTH gNMI and SNMP).
+
+**Resume at step 6** with:
+`docker exec clab-netpulse-srl1 sr_cli "tree flat from state platform" | grep -i cpu`
+
+**Findings so far (inputs for telemetry-map.md)**
+- Tools on host: gnmic v0.50.0 (`.deb`, sha256 checked), net-snmp 5.9.4 +
+  `snmp-mibs-downloader`; `/etc/snmp/snmp.conf` `mibs :` commented out.
+  `snmptranslate` prints symbolic names by default (`-On` for numeric).
+- gnmic env for a shell (relative CA path, run from repo root):
+  `export GNMIC_ADDRESS=10.80.80.11:57400 GNMIC_USERNAME=admin
+  GNMIC_PASSWORD='NokiaSrl1!' GNMIC_TLS_CA=lab/clab-netpulse/.tls/ca/ca.pem
+  GNMIC_ENCODING=json_ietf`
+- Capabilities: gNMI 0.10.0; Nokia native models (2026-07-31) + OpenConfig.
+  Encodings: JSON_IETF, PROTO, ASCII + Nokia extensions (JSON_IETF_FROM_ROOT,
+  PROTO_ANY, PROTO_JSON, PROTO_BYTES, CLI_FLAT). **Plain JSON (0) is not
+  supported**, and it is gnmic's default (error "received encoding: 0"). So
+  always set an encoding. Telegraf default `proto` is fine.
+- Recommendation recorded: **native SR Linux paths** (full coverage, mirror
+  the CLI: `info from state X` = gNMI path X). OpenConfig is the multi-vendor
+  production alternative.
+- JSON_IETF sends uint64 counters as strings (RFC 7951; JS-float precision
+  breaks past 2^53, about 8.3 days of 100G). PROTO sends typed `uint_val`.
+- Responses carry module prefixes where the YANG module changes
+  (`srl_nokia-system:system/srl_nokia-system-name:name/host-name`); requests
+  can omit them.
+- Interface counters: path `/interface[name=ethernet-1/X]/statistics`
+  (in/out-octets, packets, error, fcs-error, discarded, carrier-transitions).
+  Cumulative; alert on rate of errors and discards, not on absolute values.
+- Sample mode 5 s: counters refresh every 5 s under load. Measured 33.1 MB per
+  5 s = 53.0 Mbit/s on srl1 e1-2 for iperf3 `-b 50M -M 1400`. The extra ~5% is
+  L2/L3/L4 header overhead (frame 1454 B vs payload 1388 B). Mental math for
+  5 s samples: delta in MB × 1.6 = Mbit/s. Idle baseline about 218 B per 5 s
+  (BGP keepalives). Event format tags (`interface_name`, `source`) ≈ future
+  Prometheus labels.
+- Client traffic client1→client2 crosses srl1 **e1-2** (direct to srl3);
+  e1-1 stays idle.
+- iperf3 output: MBytes = MiB, Mbits = decimal. Grafana: use `bps (SI)`.
+- on_change BGP `session-state`
+  (`/network-instance[name=default]/protocols/bgp/neighbor[peer-address=*]/session-state`):
+  initial sync then silence; shutdown reported within ~30 ms. Missed: srl1 log
+  shows ACTIVE→IDLE at 20:40:00.234 (idle for 27 s), but telemetry's last
+  value was `active` (likely coalesced; mechanism not confirmed). No `connect`
+  state seen. Implications: use `heartbeat_interval`; mind Telegraf
+  prometheus_client `expiration_interval` (60 s) and Prometheus 5-min
+  staleness; also collect the counter `established-transitions` (it caught
+  the flap: 1→2); map string states to numbers.
+  Reasons: `sent/received-messages last-notification-error-code/subcode`.
+- BGP timers (both sides): connect-retry 120, hold 90, keepalive 30. The 27 s
+  wait before reconnecting is not explained by connect-retry (not confirmed).
+- SNMP counter `snmp-in-bad-community-names` lags a few seconds (separate
+  from interface counters, which refresh every 5 s).
+- Lab issues found: client-link MTU black hole (open item above, fix awaiting
+  go). SR Linux container dataplane ceiling about 50-100 Mbit/s.
+
+**After a PC restart:** containers stop with WSL. Run `make down && make up`
+(saved router configs keep the `.cli` settings; the SNMP exec reapplies), then
+re-export the `GNMIC_*` variables. The srl1 neighbour disable/enable was
+running-config only, and the neighbour is enabled again anyway.
+
+**Files changed**
+`docs/PROGRESS.md`
+
+**Verified?** n/a (lessons). Phase 1 commit status unknown: check `git log`.
 
 ### 2026-12-05 19:44 +01:00: Phase 1 wrap-up: IPv6 mgmt pinned, phase marked done
 
