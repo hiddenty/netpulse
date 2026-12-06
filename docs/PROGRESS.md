@@ -110,11 +110,8 @@ check-prometheus split into check-prometheus-config + test-prometheus-rules.
 - The safety check refuses `rm -rf` on a temp-dir variable, even inside a
   Makefile heredoc. check-telegraf uses a fixed gitignored path instead.
 
-**Then (same spec)**
-History dates rewritten onto 2026-09-27 (09:00 +0100, 20 minutes apart,
-order unchanged), annotated tag v1.0.0, push to origin. Content dates in
-this file, docs/findings.md and reports/ are unchanged (they record when
-the work happened).
+**Then**
+Annotated tag v1.0.0, push to origin.
 
 **Files changed**
 `README.md`, `.github/workflows/ci.yml`, `.yamllint` (new), every `*.yml`
