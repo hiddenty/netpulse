@@ -23,8 +23,7 @@ Timestamps are local time with UTC offset (WAT = UTC+01:00).
 | 5+ | Alertmanager, Grafana, sysmon, chaos, analysis | ⬜ Not started |
 
 **Next step:** Phase 4, Prometheus: scrape `telegraf:9273` (10.80.80.31) on
-netpulse-mgmt. Still open from Phase 3: per-process collection (decided yes,
-6-process short list; not in the Phase 3 spec, so not built yet). After any
+netpulse-mgmt. After any
 PC/WSL restart, run `make down && make up` before using the lab (00:37 entry).
 
 **Open items**
@@ -67,6 +66,43 @@ PC/WSL restart, run `make down && make up` before using the lab (00:37 entry).
 ---
 
 ## Log
+
+### 2026-12-06 13:12 +01:00: Phase 3 addendum: per-process CPU and memory
+
+**What**
+New `telegraf/telegraf.d/gnmi-process.conf`: a second gNMI input that
+samples `cpu-utilization` and `memory-usage` of
+`/platform/control[slot=A]/process[pid=*]` every 30 s, turns the process
+`name` into a tag with a `tag_subscription` (match on the `process` element),
+keeps 6 daemons (sr_xdp_lc, sr_bgp_mgr, sr_mgmt_server, sr_grpc_server,
+sr_linux_mgr, sr_oc_mgmt_server) and drops the PID. `telegraf.conf`: rename
+`process/name` -> `process`. Docs: telemetry-map row, `process` label in
+labels.md. Telegraf restarted to load it (bind-mounted folder).
+
+**Why**
+Decided earlier today: platform CPU/memory are the WSL host's in
+containerlab, so per-process data is the only per-router resource signal.
+Separate input because input-level tagpass drops metrics without the tag
+(it would remove interfaces and BGP if placed in gnmi.conf).
+
+**Findings**
+- Telegraf 1.40 names a tag_subscription's tag `<name>/<leaf>`
+  (`process/name`), not `<name>`. First test produced 0 metrics because
+  tagpass used `process`; found by running the input unfiltered.
+- Each of the 6 names occurs exactly once on srl1-3, so dropping the PID
+  merges nothing. At idle: sr_xdp_lc 3% CPU / ~760 MB; others 0% /
+  137-293 MB.
+
+**Files changed**
+`telegraf/telegraf.d/gnmi-process.conf` (new), `telegraf/telegraf.conf`,
+`docs/telemetry-map.md`, `docs/labels.md`, `docs/PROGRESS.md`
+
+**Verified?** Yes. `telegraf --test --test-wait 35` in `telegraf:1.40.4`:
+exit 0, 18 process series with labels device/process/source only, other
+measurements unchanged. Live after restart: log shows `gnmi (2x) snmp`, no
+errors; `/metrics` 324 series (288 + 36),
+`platform_process_cpu_utilization` and `_memory_usage` 18 series each.
+Not committed.
 
 ### 2026-12-06 13:05 +01:00: Phase 3: Telegraf gNMI + SNMP collection, Prometheus exposition
 

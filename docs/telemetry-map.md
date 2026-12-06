@@ -1,7 +1,7 @@
 # Telemetry map
 
 What netpulse collects from srl1-3, over which protocol, how often, and why.
-Implemented in `telegraf/telegraf.d/gnmi.conf` and `snmp.conf`. Labels are
+Implemented in `telegraf/telegraf.d/gnmi.conf`, `gnmi-process.conf` and `snmp.conf`. Labels are
 defined in `docs/labels.md`. Every path and OID below was
 checked against the running lab (SR Linux 26.7.2, containerlab) on
 2026-12-06 with `scripts/explore.sh`. Nothing here is assumed from vendor docs.
@@ -98,7 +98,7 @@ Linux". The production alternative is hardware or VM-based SR Linux.
 | Memory physical / reserved / free (bytes) | `CTL/memory/physical`, `reserved`, `free` | gNMI | sample 30s | Gauge, changes slowly. `free` = host MemAvailable; `reserved` = physical - free |
 | Memory utilisation % | `CTL/memory/utilization` | gNMI | sample 30s | Integer percent, ready for panels and alerts |
 | Memory (SNMP) | Ref only: `NOK.3.1.2.1.1.9` / `.10` sgiKbMemoryUsed/Available (KiB) | (none) | (none) | Never use `.2` / `.3` (bytes, Gauge32): clamped at 4294967295 above 4 GiB |
-| Per-process CPU / memory | `CTL/process[pid=*]/cpu-utilization`, `memory-usage` | gNMI | (decide in Telegraf step) | Keyed by PID (unstable), so needs filtering by name. Short list in PROGRESS 23:58 |
+| Per-process CPU % / memory bytes | `CTL/process[pid=*]/cpu-utilization`, `memory-usage` (+ `name` as tag) | gNMI | sample 30s | The only truly per-router resource data in containerlab. 6 daemons only: sr_xdp_lc, sr_bgp_mgr, sr_mgmt_server, sr_grpc_server, sr_linux_mgr, sr_oc_mgmt_server. Labelled by name, PID dropped (`telegraf.d/gnmi-process.conf`). CPU % is of the whole box: one pegged thread = 100/cores = 25 |
 
 ## What SNMP does not offer here
 

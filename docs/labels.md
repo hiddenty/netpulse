@@ -29,11 +29,12 @@ and rules, and only then drop the old one, noting it in docs/PROGRESS.md.
 | `interface` | The router's own interface name, exactly as SR Linux shows it | `ethernet-1/1`, `ethernet-1/2`, `ethernet-1/3` | `interface_*` | gNMI: key `/interface[name=...]`. SNMP: `ifName` (ifXTable column 1). The same string from both, never ifIndex |
 | `peer` | The BGP neighbour's address as configured on this router | `10.1.12.1`, `10.1.23.0` | `bgp_neighbor_*` | gNMI: key `.../bgp/neighbor[peer-address=...]` |
 
-Additional label, not part of the core four:
+Additional labels, not part of the core four (same rule applies once added):
 
 | Label | Meaning | Example values | Set on |
 |---|---|---|---|
 | `afi_safi` | BGP address family of a route counter | `ipv4-unicast` | `bgp_neighbor_received_routes`, `_active_routes`, `_sent_routes` |
+| `process` | SR Linux daemon name, as the router reports it (gNMI `process[pid]/name`, turned into a tag by a tag_subscription, renamed from `process/name`) | `sr_bgp_mgr`, `sr_xdp_lc` | `platform_process_*` |
 
 ## Labels that are deliberately absent
 
@@ -41,7 +42,7 @@ Additional label, not part of the core four:
 |---|---|
 | `host` | It would be the Telegraf container ID, which changes on every redeploy (`omit_hostname = true`) |
 | ifIndex | A number that only joins SNMP rows. RFC 2863 only guarantees it until the agent restarts. `interface` carries the name instead |
-| `pid` | Process IDs change on every restart and would create a new series each time |
+| `pid` | Process IDs change on every restart and would create a new series each time. `process` (the name) is used instead; each collected name occurs once per router |
 | `network_instance_name`, `control_slot`, `cpu_index` | Each has a single value in this lab (`default`, `A`, `all`); dropped in `gnmi.conf` (`tagexclude`) |
 
 ## Cardinality
@@ -52,6 +53,7 @@ Additional label, not part of the core four:
 | `source` | 2 |
 | `interface` | 3 per device (ethernet-1/1-3; uncabled ports are dropped at the input) |
 | `peer` | 2 per device |
+| `process` | 6 per device (fixed list in `gnmi-process.conf`) |
 
 All label values come from a fixed set. Free-form strings never become labels:
 `string_as_label = false` in the Prometheus output, and every state string is
